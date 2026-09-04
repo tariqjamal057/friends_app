@@ -1,0 +1,8 @@
+# Ansible inventory — fill in your VPS.
+[vps]
+friend-live ansible_host=103.178.160.210 ansible_user=root ansible_ssh_private_key_file=~/.ssh/friendlive_deploy
+
+[all:vars]
+ansible_ssh_common_args='-o IdentitiesOnly=yes -o StrictHostKeyChecking=no'
+# Runtime options (override with -e or in group_vars)
+deploy_root=/opt/friend-live

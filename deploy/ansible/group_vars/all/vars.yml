@@ -1,0 +1,44 @@
+# Global vars. Secrets (jwt secret, turn, credentials) live in vault.yml.
+---
+# Where the project (source + deploy assets) lives on the VPS.
+deploy_root: /opt/friend-live
+
+# Source directory on the CONTROL node to copy onto the VPS.
+# Must be the monorepo ROOT (Docker build context needs apps/, packages/, lockfile).
+# playbook_dir = deploy/ansible/playbooks  ->  ../../.. = repo root.
+src_dir: "{{ playbook_dir }}/../../.."
+
+# Paths to copy to the VPS. Used to build images and run compose.
+compose_files:
+  - docker-compose.prod.yml
+  - docker-compose.postgres.yml
+caddy_dir: caddy
+nginx_dir: nginx
+
+# Databases / infra
+postgres_user: friendlive
+postgres_password: friendlive
+postgres_db: friendlive
+redis_url: "redis://redis:6379"
+
+# Public networking
+announced_ip: "103.178.160.210"
+stun_urls: "stun:stun.l.google.com:19302"
+turn_realm: friendlive.dev
+turn_port: 3478
+turn_min_port: 49160
+turn_max_port: 49200
+
+# CORS / domains
+cors_origins: "https://app.leadsdoctor.duckdns.org,https://studio.leadsdoctor.duckdns.org,https://admin.leadsdoctor.duckdns.org"
+caddy_acme_email: "admin@leadsdoctor.duckdns.org"
+# 'email' = Let's Encrypt (real public domain). 'internal' = self-signed.
+caddy_tls_mode: email
+
+# App feature flags (prod defaults per scope)
+otp_provider: console
+payment_enabled: "false"
+
+# Optional standalone host-level postgres (bind-mounted to /home/<user>/db)
+enable_host_db: false
+host_db_data_dir: /home/root/db

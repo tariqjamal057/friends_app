@@ -1,0 +1,664 @@
+import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { HttpStatus } from '@nestjs/common';
+import type {
+  AdminCategoryRow,
+  AdminPayoutRow,
+  AdminTransactionRow,
+  AdminUserRow,
+  AnalyticsSummary,
+  AuditLogDto,
+  FeatureFlagDto,
+  PayoutStatus,
+  UserRole,
+  UserStatus,
+} from '@friend-live/contracts';
+import { PrismaService } from '../prisma/prisma.module';
+import { RedisService } from '../redis/redis.module';
+import { MediaService } from '../media/media.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { AuditService } from '../audit/audit.service';
+import { AppError } from '../common/app-error';
+import { ErrorCode } from '../common/error-codes';
+import { InternalEvent } from '../common/events';
+
+const BAN_KEY = (userId: string) => `ban:user:${userId}`;
+const FLAG_KEY = (key: string) => `flag:${key}`;
+
+@Injectable()
+export class AdminService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+    private readonly media: MediaService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+    private readonly events: EventEmitter2,
+  ) {}
+
+  // --- Users ---
+
+  async users(params: { query?: string; role?: string; status?: string; cursor?: string }) {
+    const where = {
+      ...(params.role ? { role: params.role as UserRole } : {}),
+      ...(params.status ? { status: params.status as UserStatus } : {}),
+      ...(params.query
+        ? {
+            OR: [
+              { email: { contains: params.query, mode: 'insensitive' as const } },
+              { displayName: { contains: params.query, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+    const items = await this.prisma.user.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      skip: params.cursor ? 1 : 0,
+      cursor: params.cursor ? { id: params.cursor } : undefined,
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        role: true,
+        status: true,
+        displayName: true,
+        avatarUrl: true,
+        twoFactorEnabled: true,
+        createdAt: true,
+        lastLoginAt: true,
+      },
+    });
+    return {
+      items: items.map((u) => this.serializeUserRow(u)),
+      nextCursor: items.length === 20 ? items[items.length - 1]!.id : null,
+    };
+  }
+
+  async userDetail(id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        creatorProfile: { select: { handle: true, verificationStatus: true, displayName: true } },
+      },
+    });
+    if (!user) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'User not found.' });
+    }
+    const [followerCount, balance, reportCount] = await Promise.all([
+      this.prisma.follow.count({ where: { creatorId: id } }),
+      this.prisma.tokenLedger.findFirst({ where: { userId: id }, orderBy: { createdAt: 'desc' }, select: { balanceAfter: true } }),
+      this.prisma.report.count({ where: { targetType: 'user', targetId: id } }),
+    ]);
+    return {
+      ...this.serializeUserRow(user),
+      bio: user.bio,
+      creatorHandle: user.creatorProfile?.handle ?? null,
+      verificationStatus: user.creatorProfile?.verificationStatus ?? null,
+      followerCount,
+      tokenBalance: balance?.balanceAfter ?? 0,
+      reportCount,
+    };
+  }
+
+  async updateUser(actorId: string, id: string, input: { status?: UserStatus; role?: UserRole }, ip?: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'User not found.' });
+    }
+    if (id === actorId && input.status && input.status !== 'active') {
+      throw new AppError({ status: HttpStatus.BAD_REQUEST, code: ErrorCode.VALIDATION_FAILED, detail: 'You cannot restrict your own account.' });
+    }
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: { ...(input.status ? { status: input.status } : {}), ...(input.role ? { role: input.role } : {}) },
+    });
+
+    if (input.status === 'banned' || input.status === 'suspended') {
+      await this.redis.client.set(BAN_KEY(id), input.status);
+      await this.prisma.userSession.deleteMany({ where: { userId: id } });
+    }
+    if (input.status === 'active' || input.status === 'restricted') {
+      await this.redis.client.del(BAN_KEY(id));
+    }
+
+    await this.audit.log({
+      actorId,
+      action: 'admin.update_user',
+      entityType: 'user',
+      entityId: id,
+      meta: input,
+      ip,
+    });
+    if (input.status && input.status !== user.status) {
+      await this.notifications.notify(id, {
+        type: 'action_required',
+        title: `Your account is now ${input.status}`,
+        body: 'Contact support if you believe this was a mistake.',
+      });
+    }
+    return this.serializeUserRow(updated);
+  }
+
+  // --- Verification queue ---
+
+  async verificationQueue(status?: string) {
+    const items = await this.prisma.creatorProfile.findMany({
+      where: { verificationStatus: (status ?? 'pending') as 'unverified' | 'pending' | 'verified' | 'rejected' },
+      include: {
+        user: { select: { id: true, avatarUrl: true, createdAt: true, _count: false } },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 50,
+    });
+    return Promise.all(
+      items.map(async (p) => ({
+        userId: p.userId,
+        handle: p.handle,
+        displayName: p.displayName,
+        avatarUrl: p.avatarUrl ?? p.user.avatarUrl,
+        verificationStatus: p.verificationStatus,
+        categories: p.categories,
+        followerCount: await this.prisma.follow.count({ where: { creatorId: p.userId } }),
+        appliedAt: p.updatedAt.toISOString(),
+      })),
+    );
+  }
+
+  async decideVerification(
+    actorId: string,
+    userId: string,
+    decision: 'approve' | 'reject',
+    note?: string,
+    ip?: string,
+  ) {
+    const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
+    if (!profile) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'Creator not found.' });
+    }
+    if (profile.verificationStatus !== 'pending') {
+      throw new AppError({ status: HttpStatus.CONFLICT, code: ErrorCode.VERIFICATION_NOT_PENDING, detail: 'This request is not pending.' });
+    }
+    const status = decision === 'approve' ? 'verified' : 'rejected';
+    await this.prisma.creatorProfile.update({ where: { userId }, data: { verificationStatus: status } });
+    await this.audit.log({
+      actorId,
+      action: `admin.verification_${decision}`,
+      entityType: 'creator_profile',
+      entityId: userId,
+      meta: { note },
+      ip,
+    });
+    await this.notifications.notify(userId, {
+      type: decision === 'approve' ? 'system' : 'action_required',
+      title: decision === 'approve' ? 'You are verified 🎉' : 'Verification update',
+      body: note ?? (decision === 'approve' ? 'Your creator account is now verified.' : 'Your verification request was not approved.'),
+    });
+    return { ok: true, verificationStatus: status };
+  }
+
+  // --- Live monitor / emergency stop ---
+
+  async liveStreams() {
+    const rooms = await this.prisma.room.findMany({
+      where: { status: { in: ['live', 'paused'] } },
+      orderBy: { currentParticipants: 'desc' },
+      include: {
+        creator: { select: { id: true, email: true, creatorProfile: { select: { handle: true, displayName: true } } } },
+        category: { select: { name: true } },
+      },
+    });
+    return rooms.map((r) => ({
+      id: r.id,
+      title: r.title,
+      type: r.type,
+      status: r.status,
+      viewers: r.currentParticipants,
+      priceTokens: r.priceTokens,
+      startedAt: r.startedAt?.toISOString() ?? null,
+      category: r.category?.name ?? null,
+      creator: {
+        id: r.creator.id,
+        handle: r.creator.creatorProfile?.handle ?? null,
+        displayName: r.creator.creatorProfile?.displayName ?? r.creator.email,
+      },
+    }));
+  }
+
+  async emergencyStop(actorId: string, roomId: string, reason?: string, ip?: string) {
+    const room = await this.prisma.room.findUnique({ where: { id: roomId } });
+    if (!room) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.ROOM_NOT_FOUND, detail: 'Room not found.' });
+    }
+    if (room.status === 'ended') {
+      return { ok: true, alreadyEnded: true };
+    }
+
+    await this.prisma.room.update({
+      where: { id: roomId },
+      data: { status: 'ended', endedAt: new Date(), currentParticipants: 0 },
+    });
+    await this.prisma.roomParticipant.updateMany({
+      where: { roomId, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    await this.media.closeRouter(roomId).catch(() => undefined);
+    await this.redis.client.del(`room:${roomId}:viewers`);
+
+    this.events.emit(InternalEvent.StreamStopped, {
+      roomId,
+      reason: reason ?? 'This stream was stopped by our team.',
+      creatorId: room.creatorId,
+    });
+
+    await this.notifications.notify(room.creatorId, {
+      type: 'action_required',
+      title: 'Your stream was stopped',
+      body: reason ?? 'A moderator ended your live stream.',
+      data: { roomId },
+    });
+    await this.audit.log({
+      actorId,
+      action: 'admin.emergency_stop',
+      entityType: 'room',
+      entityId: roomId,
+      meta: { reason, title: room.title },
+      ip,
+    });
+    return { ok: true };
+  }
+
+  // --- Analytics ---
+
+  async analytics(): Promise<AnalyticsSummary> {
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      totalCreators,
+      streamsToday,
+      liveNow,
+      openReports,
+      openTickets,
+      pendingVerifications,
+      purchased,
+      spent,
+      revenue,
+      signups7d,
+      gifts7d,
+      sessions7d,
+      topGifts,
+    ] = await Promise.all([
+      this.prisma.user.count(),
+      this.prisma.user.count({ where: { role: 'creator' } }),
+      this.prisma.room.count({ where: { startedAt: { gte: dayAgo } } }),
+      this.prisma.room.count({ where: { status: 'live', type: 'public' } }),
+      this.prisma.report.count({ where: { status: 'open' } }),
+      this.prisma.supportTicket.count({ where: { status: { in: ['open', 'in_progress'] } } }),
+      this.prisma.creatorProfile.count({ where: { verificationStatus: 'pending' } }),
+      this.prisma.tokenLedger.aggregate({
+        where: { direction: 'credit', reason: 'purchase', createdAt: { gte: weekAgo } },
+        _sum: { amountTokens: true },
+      }),
+      this.prisma.tokenLedger.aggregate({
+        where: { direction: 'debit', createdAt: { gte: weekAgo } },
+        _sum: { amountTokens: true },
+      }),
+      this.prisma.paymentOrder.aggregate({
+        where: { status: 'paid', paidAt: { gte: weekAgo } },
+        _sum: { amountInr: true },
+      }),
+      this.prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
+      this.prisma.gift.aggregate({ where: { createdAt: { gte: weekAgo } }, _count: true, _sum: { amountTokens: true } }),
+      this.prisma.privateSession.count({ where: { createdAt: { gte: weekAgo } } }),
+      this.prisma.gift.groupBy({
+        by: ['recipientId'],
+        where: { createdAt: { gte: weekAgo } },
+        _sum: { amountTokens: true },
+        orderBy: { _sum: { amountTokens: 'desc' } },
+        take: 5,
+      }),
+    ]);
+
+    const dau = await this.redis.client.keys('presence:*');
+
+    const topCreators = await Promise.all(
+      topGifts.map(async (g) => {
+        const profile = await this.prisma.creatorProfile.findUnique({
+          where: { userId: g.recipientId },
+          select: { handle: true, displayName: true },
+        });
+        return {
+          creatorId: g.recipientId,
+          handle: profile?.handle ?? 'unknown',
+          displayName: profile?.displayName ?? 'Unknown',
+          tokensReceived7d: g._sum.amountTokens ?? 0,
+        };
+      }),
+    );
+
+    return {
+      totals: {
+        users: totalUsers,
+        creators: totalCreators,
+        streamsToday,
+        liveNow,
+        openReports,
+        openTickets,
+        pendingVerifications,
+      },
+      tokens: {
+        purchased7d: purchased._sum.amountTokens ?? 0,
+        spent7d: spent._sum.amountTokens ?? 0,
+        revenueInr7d: revenue._sum.amountInr ?? 0,
+      },
+      activity: {
+        signups7d,
+        dau: dau.length,
+        gifts7d: gifts7d._count,
+        sessions7d,
+      },
+      topCreators,
+    };
+  }
+
+  // --- Finance ---
+
+  async transactions(cursor?: string): Promise<{ items: AdminTransactionRow[]; nextCursor: string | null }> {
+    const items = await this.prisma.tokenLedger.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      skip: cursor ? 1 : 0,
+      cursor: cursor ? { id: cursor } : undefined,
+      include: { user: { select: { displayName: true, email: true } } },
+    });
+    return {
+      items: items.map((t) => ({
+        id: t.id,
+        userId: t.userId,
+        userName: t.user.displayName ?? t.user.email,
+        direction: t.direction as 'credit' | 'debit',
+        amountTokens: t.amountTokens,
+        reason: t.reason,
+        refType: t.refType,
+        balanceAfter: t.balanceAfter,
+        createdAt: t.createdAt.toISOString(),
+      })),
+      nextCursor: items.length === 20 ? items[items.length - 1]!.id : null,
+    };
+  }
+
+  async payouts(): Promise<AdminPayoutRow[]> {
+    const items = await this.prisma.payout.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: { creator: { select: { displayName: true, creatorProfile: { select: { handle: true } } } } },
+    });
+    return items.map((p) => ({
+      id: p.id,
+      creatorId: p.creatorId,
+      creatorName: p.creator.displayName,
+      creatorHandle: p.creator.creatorProfile?.handle ?? null,
+      amountInr: p.amountInr,
+      status: p.status as PayoutStatus,
+      reference: p.reference,
+      period: p.period,
+      notes: p.notes,
+      createdAt: p.createdAt.toISOString(),
+      updatedAt: p.updatedAt.toISOString(),
+    }));
+  }
+
+  async createPayout(actorId: string, input: { creatorId: string; amountInr: number; period: string; notes?: string }, ip?: string) {
+    const payout = await this.prisma.payout.create({
+      data: {
+        creatorId: input.creatorId,
+        amountInr: input.amountInr,
+        period: input.period,
+        notes: input.notes,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_payout', entityType: 'payout', entityId: payout.id, meta: input, ip });
+    await this.notifications.notify(input.creatorId, {
+      type: 'transaction',
+      title: 'Payout scheduled',
+      body: `₹${input.amountInr} for period ${input.period}.`,
+    });
+    return payout;
+  }
+
+  async updatePayout(actorId: string, id: string, input: { status: PayoutStatus; reference?: string; notes?: string }, ip?: string) {
+    const existing = await this.prisma.payout.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.PAYOUT_NOT_FOUND, detail: 'Payout not found.' });
+    }
+    const updated = await this.prisma.payout.update({
+      where: { id },
+      data: { status: input.status, reference: input.reference, notes: input.notes },
+    });
+    await this.audit.log({ actorId, action: 'admin.update_payout', entityType: 'payout', entityId: id, meta: input, ip });
+    if (input.status !== existing.status) {
+      await this.notifications.notify(existing.creatorId, {
+        type: 'transaction',
+        title: `Payout ${input.status}`,
+        body: `₹${existing.amountInr} payout for ${existing.period} is now ${input.status}.${input.reference ? ` Ref: ${input.reference}` : ''}`,
+      });
+    }
+    return updated;
+  }
+
+  // --- Packages & categories ---
+
+  async packages() {
+    return this.prisma.tokenPackage.findMany({ orderBy: { sortOrder: 'asc' } });
+  }
+
+  async createPackage(actorId: string, input: { name: string; tokens: number; bonusTokens?: number; priceInr: number; popular?: boolean; active?: boolean }, ip?: string) {
+    const max = await this.prisma.tokenPackage.aggregate({ _max: { sortOrder: true } });
+    const pkg = await this.prisma.tokenPackage.create({
+      data: {
+        name: input.name,
+        tokens: input.tokens,
+        bonusTokens: input.bonusTokens ?? 0,
+        priceInr: input.priceInr,
+        popular: input.popular ?? false,
+        active: input.active ?? true,
+        sortOrder: (max._max.sortOrder ?? 0) + 1,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_package', entityType: 'token_package', entityId: pkg.id, meta: input, ip });
+    return pkg;
+  }
+
+  async updatePackage(actorId: string, id: string, input: Partial<{ name: string; tokens: number; bonusTokens: number; priceInr: number; popular: boolean; active: boolean; sortOrder: number }>, ip?: string) {
+    const pkg = await this.prisma.tokenPackage.update({ where: { id }, data: input });
+    await this.audit.log({ actorId, action: 'admin.update_package', entityType: 'token_package', entityId: id, meta: input, ip });
+    return pkg;
+  }
+
+  async categories(): Promise<AdminCategoryRow[]> {
+    const [items, subs] = await Promise.all([
+      this.prisma.category.findMany({
+        orderBy: { sortOrder: 'asc' },
+        include: { _count: { select: { rooms: true } } },
+      }),
+      this.prisma.subcategory.findMany({ orderBy: { sortOrder: 'asc' } }),
+    ]);
+    return items.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      icon: c.icon,
+      accentColor: c.accentColor,
+      sortOrder: c.sortOrder,
+      active: c.active,
+      roomCount: c._count.rooms,
+      subcategories: subs
+        .filter((s) => s.categoryId === c.id)
+        .map((s) => ({ id: s.id, name: s.name, slug: s.slug, sortOrder: s.sortOrder, active: s.active })),
+    }));
+  }
+
+  async createCategory(actorId: string, input: { name: string; slug?: string; icon?: string; accentColor?: string }, ip?: string) {
+    const slug = input.slug ?? input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const category = await this.prisma.category.create({
+      data: {
+        name: input.name,
+        slug,
+        icon: input.icon,
+        accentColor: input.accentColor,
+        sortOrder: (await this.prisma.category.aggregate({ _max: { sortOrder: true } }))._max.sortOrder ?? 0 + 1,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_category', entityType: 'category', entityId: category.id, meta: input, ip });
+    return category;
+  }
+
+  async updateCategory(actorId: string, id: string, input: Partial<{ name: string; icon: string; accentColor: string; sortOrder: number; active: boolean }>, ip?: string) {
+    const category = await this.prisma.category.update({ where: { id }, data: input });
+    await this.audit.log({ actorId, action: 'admin.update_category', entityType: 'category', entityId: id, meta: input, ip });
+    return category;
+  }
+
+  async createSubcategory(actorId: string, categoryId: string, input: { name: string; slug?: string }, ip?: string) {
+    if (!(await this.prisma.category.findUnique({ where: { id: categoryId } }))) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.NOT_FOUND, detail: 'Category not found.' });
+    }
+    let slug = input.slug ?? input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    // Slug is globally unique — disambiguate collisions with the parent prefix.
+    if (await this.prisma.subcategory.findUnique({ where: { slug } })) {
+      const parent = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { slug: true } });
+      slug = `${parent?.slug ?? categoryId}-${slug}`;
+    }
+    const sub = await this.prisma.subcategory.create({
+      data: {
+        name: input.name,
+        slug,
+        categoryId,
+        sortOrder:
+          (
+            (await this.prisma.subcategory.aggregate({ where: { categoryId }, _max: { sortOrder: true } }))
+              ._max.sortOrder ?? 0
+          ) + 1,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_subcategory', entityType: 'subcategory', entityId: sub.id, meta: { ...input, categoryId }, ip });
+    return sub;
+  }
+
+  async updateSubcategory(actorId: string, id: string, input: Partial<{ name: string; active: boolean; sortOrder: number }>, ip?: string) {
+    const sub = await this.prisma.subcategory.update({ where: { id }, data: input });
+    await this.audit.log({ actorId, action: 'admin.update_subcategory', entityType: 'subcategory', entityId: id, meta: input, ip });
+    return sub;
+  }
+
+  async deleteSubcategory(actorId: string, id: string, ip?: string) {
+    const sub = await this.prisma.subcategory.delete({ where: { id } });
+    await this.prisma.room.updateMany({ where: { subcategoryId: id }, data: { subcategoryId: null } });
+    await this.audit.log({ actorId, action: 'admin.delete_subcategory', entityType: 'subcategory', entityId: id, meta: { slug: sub.slug }, ip });
+    return { ok: true };
+  }
+
+  // --- Feature flags ---
+
+  async flags(): Promise<FeatureFlagDto[]> {
+    const items = await this.prisma.featureFlag.findMany({ orderBy: { key: 'asc' } });
+    return items.map((f) => ({
+      id: f.id,
+      key: f.key,
+      enabled: f.enabled,
+      description: f.description,
+      roles: f.roles,
+      updatedAt: f.updatedAt.toISOString(),
+    }));
+  }
+
+  async updateFlag(actorId: string, key: string, input: { enabled?: boolean; roles?: string[]; description?: string }, ip?: string) {
+    const flag = await this.prisma.featureFlag.upsert({
+      where: { key },
+      update: {
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.roles ? { roles: input.roles } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+      },
+      create: {
+        key,
+        enabled: input.enabled ?? false,
+        roles: input.roles ?? [],
+        description: input.description,
+      },
+    });
+    // Invalidate the fast-path cache.
+    await this.redis.client.del(FLAG_KEY(key));
+    await this.audit.log({ actorId, action: 'admin.update_flag', entityType: 'feature_flag', entityId: key, meta: input, ip });
+    return flag;
+  }
+
+  /** Fast feature-flag check with Redis cache (falls back to DB). */
+  async isFlagEnabled(key: string): Promise<boolean> {
+    const cached = await this.redis.client.get(FLAG_KEY(key));
+    if (cached !== null) return cached === '1';
+    const flag = await this.prisma.featureFlag.findUnique({ where: { key }, select: { enabled: true } });
+    const enabled = flag?.enabled ?? false;
+    await this.redis.client.set(FLAG_KEY(key), enabled ? '1' : '0', 'EX', 300);
+    return enabled;
+  }
+
+  // --- Audit logs ---
+
+  async auditLogs(params: { actorId?: string; entityType?: string; cursor?: string }): Promise<{ items: AuditLogDto[]; nextCursor: string | null }> {
+    const items = await this.prisma.auditLog.findMany({
+      where: {
+        ...(params.actorId ? { actorId: params.actorId } : {}),
+        ...(params.entityType ? { entityType: params.entityType } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      skip: params.cursor ? 1 : 0,
+      cursor: params.cursor ? { id: params.cursor } : undefined,
+      include: { actor: { select: { displayName: true, email: true } } },
+    });
+    return {
+      items: items.map((a) => ({
+        id: a.id,
+        actorId: a.actorId,
+        actorName: a.actor.displayName ?? a.actor.email,
+        action: a.action,
+        entityType: a.entityType,
+        entityId: a.entityId,
+        metaJson: a.metaJson,
+        ipHash: a.ipHash,
+        createdAt: a.createdAt.toISOString(),
+      })),
+      nextCursor: items.length === 30 ? items[items.length - 1]!.id : null,
+    };
+  }
+
+  private serializeUserRow(u: {
+    id: string;
+    email: string | null;
+    phone: string | null;
+    role: UserRole;
+    status: UserStatus;
+    displayName: string | null;
+    avatarUrl: string | null;
+    twoFactorEnabled: boolean;
+    createdAt: Date;
+    lastLoginAt: Date | null;
+  }): AdminUserRow {
+    return {
+      id: u.id,
+      email: u.email,
+      phone: u.phone,
+      role: u.role,
+      status: u.status,
+      displayName: u.displayName,
+      avatarUrl: u.avatarUrl,
+      twoFactorEnabled: u.twoFactorEnabled,
+      createdAt: u.createdAt.toISOString(),
+      lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
+    };
+  }
+}

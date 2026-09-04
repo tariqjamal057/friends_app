@@ -1,0 +1,25 @@
+{
+  "name": "friend-live",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Friend Live — social live-streaming platform",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.10.0",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "dev": "pnpm -r --parallel run dev",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "format": "prettier --write .",
+    "db:generate": "pnpm --filter @friend-live/api db:generate",
+    "db:migrate": "pnpm --filter @friend-live/api db:migrate",
+    "db:seed": "pnpm --filter @friend-live/api db:seed",
+    "db:studio": "pnpm --filter @friend-live/api db:studio"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3",
+    "typescript": "^5.6.3"
+  }
+}

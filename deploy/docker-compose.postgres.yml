@@ -1,0 +1,28 @@
+# OPTIONAL standalone Postgres. Not part of the main stack — run only if the
+# user wants a host-level/managed database instead of (or alongside) the
+# internal one. Data persists to /home/<user>/db on the VPS.
+#
+# Usage:  docker compose -f docker-compose.postgres.yml up -d
+# Start / stop / remove independently of the app stack.
+
+name: friend-live-postgres
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: friend-live-postgres-standalone
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-friendlive}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-friendlive}
+      POSTGRES_DB: ${POSTGRES_DB:-friendlive}
+    ports:
+      - "5432:5432"
+    volumes:
+      # Host-path bind mount — persisted on the VPS under /home/<user>/db.
+      - ${DB_DATA_DIR:-/home/root/db}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-friendlive}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12

@@ -1,0 +1,16 @@
+# Caddy reverse proxy with automatic Let's Encrypt TLS.
+{
+    email admin@leadsdoctor.duckdns.org
+}
+
+app.leadsdoctor.duckdns.org {
+    reverse_proxy web:80
+}
+
+studio.leadsdoctor.duckdns.org {
+    reverse_proxy studio:80
+}
+
+admin.leadsdoctor.duckdns.org {
+    reverse_proxy admin:80
+}

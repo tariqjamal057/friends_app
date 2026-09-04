@@ -1,0 +1,80 @@
+import type { CreatorStatus, UserRole, UserStatus, VerificationStatus } from '../enums';
+
+export interface PublicUser {
+  id: string;
+  email?: string;
+  phone?: string;
+  role: UserRole;
+  status: UserStatus;
+  avatarUrl?: string | null;
+  createdAt: string;
+  presence?: CreatorStatus;
+}
+
+export interface CreatorProfile {
+  userId: string;
+  displayName: string;
+  handle: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  categories: string[];
+  subcategories: string[];
+  languages: string[];
+  verificationStatus: VerificationStatus;
+  presence: CreatorStatus;
+  liveRoomId?: string | null;
+  followerCount: number;
+  isFollowing?: boolean;
+}
+
+export interface SelfProfile extends PublicUser {
+  displayName?: string | null;
+  bio?: string | null;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  twoFactorEnabled?: boolean;
+}
+
+export interface SessionInfo {
+  id: string;
+  deviceType?: string | null;
+  os?: string | null;
+  browser?: string | null;
+  lastActiveAt: string;
+  isCurrent: boolean;
+}
+
+export interface SessionRates {
+  creatorId: string;
+  voiceRatePerMinTokens: number;
+  videoRatePerMinTokens: number;
+}
+
+// --- Phase 3 ---
+
+export interface UserPreferences {
+  autoplay: boolean;
+  defaultQuality: 'auto' | '720p' | '480p';
+  notifications: {
+    live: boolean;
+    gifts: boolean;
+    messages: boolean;
+    memberships: boolean;
+  };
+}
+
+export interface UserPrivacy {
+  dmPolicy: 'everyone' | 'followers' | 'none';
+  showActivityStatus: boolean;
+  showOnLiveDirectory: boolean;
+}
+
+export interface BlockedUserRow {
+  id: string;
+  displayName?: string | null;
+  handle?: string | null;
+  avatarUrl?: string | null;
+  blockedAt: string;
+  reason?: string | null;
+}

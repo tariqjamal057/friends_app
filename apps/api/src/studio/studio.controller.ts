@@ -1,0 +1,181 @@
+import { Body, Controller, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { StudioService } from './studio.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthUser } from '../auth/auth.types';
+
+class UpdateProfileDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  bio?: string;
+
+  @IsOptional()
+  @IsArray()
+  categories?: string[];
+
+  @IsOptional()
+  @IsArray()
+  subcategories?: string[];
+
+  @IsOptional()
+  @IsArray()
+  languages?: string[];
+}
+
+class UpdateRatesDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  voiceRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  videoRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  groupRoomPriceTokens?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  giftsEnabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(15)
+  scheduleLeadMinutes?: number;
+}
+
+class CreatePlanDto {
+  @IsString()
+  @MaxLength(80)
+  name!: string;
+
+  @IsInt()
+  @Min(1)
+  priceTokens!: number;
+
+  @IsIn(['monthly', 'one_time'])
+  period!: 'monthly' | 'one_time';
+
+  @IsOptional()
+  @IsArray()
+  benefits?: string[];
+}
+
+class UpdatePlanDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  priceTokens?: number;
+
+  @IsOptional()
+  @IsIn(['monthly', 'one_time'])
+  period?: 'monthly' | 'one_time';
+
+  @IsOptional()
+  @IsArray()
+  benefits?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+class UpdateFiltersDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  wordFilters?: string[];
+}
+
+@Controller('studio')
+@UseGuards(JwtAuthGuard)
+export class StudioController {
+  constructor(private readonly studio: StudioService) {}
+
+  @Get('overview')
+  overview(@CurrentUser() user: AuthUser) {
+    return this.studio.overview(user.id);
+  }
+
+  @Get('streams')
+  streams(@CurrentUser() user: AuthUser) {
+    return this.studio.streams(user.id);
+  }
+
+  @Put('profile')
+  updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
+    return this.studio.updateProfile(user.id, dto);
+  }
+
+  @Post('creator/apply')
+  apply(@CurrentUser() user: AuthUser, @Body() body: { documentUrl?: string }) {
+    return this.studio.applyVerification(user.id, body?.documentUrl);
+  }
+
+  @Get('creator/status')
+  creatorStatus(@CurrentUser() user: AuthUser) {
+    return this.studio.creatorStatus(user.id);
+  }
+
+  @Get('moderation/filters')
+  moderationFilters(@CurrentUser() user: AuthUser) {
+    return this.studio.moderationFilters(user.id);
+  }
+
+  @Put('moderation/filters')
+  updateModerationFilters(@CurrentUser() user: AuthUser, @Body() dto: UpdateFiltersDto) {
+    return this.studio.updateModerationFilters(user.id, dto.wordFilters ?? []);
+  }
+
+  @Get('rates')
+  rates(@CurrentUser() user: AuthUser) {
+    return this.studio.rates(user.id);
+  }
+
+  @Put('rates')
+  updateRates(@CurrentUser() user: AuthUser, @Body() dto: UpdateRatesDto) {
+    return this.studio.updateRates(user.id, dto);
+  }
+
+  @Get('session-requests')
+  sessionRequests(@CurrentUser() user: AuthUser) {
+    return this.studio.sessionRequests(user.id);
+  }
+
+  @Get('earnings')
+  earnings(@CurrentUser() user: AuthUser) {
+    return this.studio.earnings(user.id);
+  }
+
+  @Get('plans')
+  plans(@CurrentUser() user: AuthUser) {
+    return this.studio.plans(user.id);
+  }
+
+  @Post('plans')
+  createPlan(@CurrentUser() user: AuthUser, @Body() dto: CreatePlanDto) {
+    return this.studio.createPlan(user.id, dto);
+  }
+
+  @Patch('plans/:id')
+  updatePlan(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdatePlanDto) {
+    return this.studio.updatePlan(user.id, id, dto);
+  }
+}

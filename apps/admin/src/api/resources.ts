@@ -1,0 +1,141 @@
+import type {
+  AdminCategoryRow,
+  AdminPayoutRow,
+  AdminReportView,
+  AdminTransactionRow,
+  AdminUserDetail,
+  AdminUserRow,
+  AnalyticsSummary,
+  AuditLogDto,
+  FeatureFlagDto,
+  ModerationActionDto,
+  Page,
+  PayoutStatus,
+  PublicUser,
+  SupportTicketDto,
+  SupportTicketDetailDto,
+  SupportMessageDto,
+  TicketPriority,
+  TicketStatus,
+  TokenPackage,
+  UserRole,
+  UserStatus,
+  VerificationRequestRow,
+} from '@friend-live/contracts';
+import { api, tokenStore } from './client';
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  user: PublicUser;
+}
+
+export const authApi = {
+  async login(identifier: string, password: string): Promise<AuthTokens> {
+    const res = await api.post<AuthTokens>('/auth/login', { identifier, password });
+    tokenStore.set(res.accessToken, res.refreshToken);
+    return res;
+  },
+  async me(): Promise<PublicUser> {
+    return api.get('/users/me');
+  },
+  async adminMe(): Promise<{ id: string; role: string }> {
+    return api.get('/admin/me');
+  },
+  async logout() {
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      tokenStore.clear();
+    }
+  },
+};
+
+export interface AdminLiveStreamRow {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  viewers: number;
+  priceTokens: number;
+  startedAt: string | null;
+  category: string | null;
+  creator: { id: string; handle: string | null; displayName: string | null };
+}
+
+export const adminApi = {
+  // Users
+  users: (params: { query?: string; role?: string; status?: string; cursor?: string } = {}) =>
+    api.get<Page<AdminUserRow>>('/admin/users', params as Record<string, string>),
+  user: (id: string) => api.get<AdminUserDetail>(`/admin/users/${id}`),
+  updateUser: (id: string, input: { status?: UserStatus; role?: UserRole }) =>
+    api.patch<AdminUserRow>(`/admin/users/${id}`, input),
+
+  // Verification
+  verification: (status?: string) => api.get<VerificationRequestRow[]>('/admin/verification', status ? { status } : undefined),
+  decideVerification: (userId: string, decision: 'approve' | 'reject', note?: string) =>
+    api.post<{ ok: boolean; verificationStatus: string }>(`/admin/verification/${userId}`, { decision, note }),
+
+  // Reports / moderation
+  reports: (status?: string, cursor?: string) =>
+    api.get<{ items: AdminReportView[]; nextCursor: string | null }>('/admin/reports', {
+      ...(status ? { status } : {}),
+      ...(cursor ? { cursor } : {}),
+    }),
+  actionReport: (
+    id: string,
+    input: { action: 'warn' | 'mute' | 'ban' | 'block' | 'suspend'; durationSec?: number; reason: string },
+  ) => api.post<{ report: AdminReportView; action: ModerationActionDto }>(`/admin/reports/${id}/action`, input),
+  dismissReport: (id: string, resolution: string) =>
+    api.post<AdminReportView>(`/admin/reports/${id}/dismiss`, { resolution }),
+
+  // Live monitor
+  liveStreams: () => api.get<AdminLiveStreamRow[]>('/admin/streams'),
+  stopStream: (id: string, reason?: string) => api.post<{ ok: boolean }>(`/admin/streams/${id}/stop`, { reason }),
+
+  // Analytics
+  analytics: () => api.get<AnalyticsSummary>('/admin/analytics'),
+
+  // Finance
+  transactions: (cursor?: string) => api.get<Page<AdminTransactionRow>>('/admin/transactions', cursor ? { cursor } : undefined),
+  payouts: () => api.get<AdminPayoutRow[]>('/admin/payouts'),
+  createPayout: (input: { creatorId: string; amountInr: number; period: string; notes?: string }) =>
+    api.post<AdminPayoutRow>('/admin/payouts', input),
+  updatePayout: (id: string, input: { status: PayoutStatus; reference?: string; notes?: string }) =>
+    api.patch<AdminPayoutRow>(`/admin/payouts/${id}`, input),
+
+  // Packages & categories
+  packages: () => api.get<TokenPackage[]>('/admin/packages'),
+  createPackage: (input: { name: string; tokens: number; bonusTokens?: number; priceInr: number; popular?: boolean }) =>
+    api.post<TokenPackage>('/admin/packages', input),
+  updatePackage: (id: string, input: Partial<{ name: string; tokens: number; bonusTokens: number; priceInr: number; popular: boolean; active: boolean; sortOrder: number }>) =>
+    api.patch<TokenPackage>(`/admin/packages/${id}`, input),
+  categories: () => api.get<AdminCategoryRow[]>('/admin/categories'),
+  createCategory: (input: { name: string; icon?: string; accentColor?: string }) =>
+    api.post<AdminCategoryRow>('/admin/categories', input),
+  updateCategory: (id: string, input: Partial<{ name: string; icon: string; accentColor: string; sortOrder: number; active: boolean }>) =>
+    api.patch<AdminCategoryRow>(`/admin/categories/${id}`, input),
+  createSubcategory: (categoryId: string, input: { name: string; slug?: string }) =>
+    api.post(`/admin/categories/${categoryId}/subcategories`, input),
+  updateSubcategory: (id: string, input: Partial<{ name: string; active: boolean; sortOrder: number }>) =>
+    api.patch(`/admin/subcategories/${id}`, input),
+  deleteSubcategory: (id: string) => api.delete<{ ok: boolean }>(`/admin/subcategories/${id}`),
+
+  // Tickets
+  tickets: (status?: string, cursor?: string) =>
+    api.get<{ items: SupportTicketDto[]; nextCursor: string | null }>('/admin/tickets', {
+      ...(status ? { status } : {}),
+      ...(cursor ? { cursor } : {}),
+    }),
+  ticket: (id: string) => api.get<SupportTicketDetailDto & { userName?: string | null }>(`/support/tickets/${id}`),
+  replyTicket: (id: string, message: string) => api.post<SupportMessageDto>(`/support/tickets/${id}/messages`, { message }),
+  updateTicket: (id: string, input: { status?: TicketStatus; priority?: TicketPriority }) =>
+    api.patch<SupportTicketDto>(`/admin/tickets/${id}`, input),
+
+  // Flags & audit
+  flags: () => api.get<FeatureFlagDto[]>('/admin/flags'),
+  updateFlag: (key: string, input: { enabled?: boolean; roles?: string[]; description?: string }) =>
+    api.put<FeatureFlagDto>(`/admin/flags/${key}`, input),
+  auditLogs: (params: { actorId?: string; entityType?: string; cursor?: string } = {}) =>
+    api.get<{ items: AuditLogDto[]; nextCursor: string | null }>('/admin/audit-logs', params as Record<string, string>),
+};

@@ -1,0 +1,5 @@
+# Generated on the VPS — never commit real values.
+.env
+
+# Rendered from templates at deploy time (placeholder committed, rendered ignored not required)
+# ansible/group_vars/all/vault.yml is ENCRYPTED (committed is fine).

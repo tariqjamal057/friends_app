@@ -1,0 +1,6 @@
+---
+- name: Provision VPS (Docker + deploy Friend Live)
+  hosts: vps
+  roles:
+    - docker
+    - deploy

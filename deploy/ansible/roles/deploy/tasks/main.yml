@@ -1,0 +1,76 @@
+- name: Ensure deploy root exists
+  file:
+    path: "{{ deploy_root }}"
+    state: directory
+    mode: "0755"
+
+- name: Sync project source tree to VPS
+  synchronize:
+    src: "{{ src_dir }}/"
+    dest: "{{ deploy_root }}/"
+    rsync_opts:
+      - "--delete"
+      - "--exclude=node_modules"
+      - "--exclude=.git"
+      - "--exclude=**/dist"
+      - "--exclude=**/.env"
+      - "--exclude=.opencode"
+      - "--exclude=phase"
+      - "--exclude=**/*.db"
+      - "--exclude=**/*.db-journal"
+
+- name: Write deploy/.env from vars
+  template:
+    src: env.j2
+    dest: "{{ deploy_root }}/deploy/.env"
+    mode: "0600"
+
+- name: Render Caddyfile from template
+  template:
+    src: Caddyfile.j2
+    dest: "{{ deploy_root }}/deploy/caddy/Caddyfile"
+    mode: "0644"
+
+- name: Build and start the application stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/deploy"
+    files:
+      - docker-compose.prod.yml
+    state: present
+    build: policy
+    pull: always
+    recreate: auto
+    remove_orphans: true
+
+- name: Run database migrations (inside api container)
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/deploy"
+    files:
+      - docker-compose.prod.yml
+    state: present
+    services:
+      - api
+    recreate: never
+  changed_when: false
+
+- name: Apply prisma migrations
+  ansible.builtin.command: >-
+    docker run --rm --network friend-live_app
+    -e DATABASE_URL={{ database_url | default('postgresql://friendlive:friendlive@postgres:5432/friendlive?schema=public') }}
+    -w /app/apps/api
+    --entrypoint /bin/sh
+    friend-live-api -c "npx prisma migrate deploy"
+  register: migrate_result
+  changed_when: "'No pending migrations' not in migrate_result.stdout"
+  failed_when: "migrate_result.rc != 0"
+
+- name: Restart api after migrations
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/deploy"
+    files:
+      - docker-compose.prod.yml
+    state: present
+    services:
+      - api
+    recreate: never
+  changed_when: false

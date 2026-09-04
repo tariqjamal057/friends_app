@@ -1,0 +1,6 @@
+---
+- name: Start optional standalone Postgres
+  hosts: vps
+  tasks:
+    - include_role:
+        name: db

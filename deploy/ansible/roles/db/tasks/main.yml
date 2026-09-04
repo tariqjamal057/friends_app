@@ -1,0 +1,20 @@
+- name: Ensure host DB data directory exists
+  file:
+    path: "{{ host_db_data_dir }}"
+    state: directory
+    mode: "0700"
+  become: true
+
+- name: Start optional standalone Postgres
+  community.docker.docker_compose_v2:
+    project_src: "{{ deploy_root }}/deploy"
+    files:
+      - docker-compose.postgres.yml
+    state: present
+    pull: always
+    recreate: auto
+  environment:
+    DB_DATA_DIR: "{{ host_db_data_dir }}"
+    POSTGRES_USER: "{{ postgres_user }}"
+    POSTGRES_PASSWORD: "{{ postgres_password }}"
+    POSTGRES_DB: "{{ postgres_db }}"

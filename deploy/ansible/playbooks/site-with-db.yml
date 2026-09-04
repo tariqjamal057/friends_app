@@ -1,0 +1,7 @@
+---
+- name: Provision VPS + start optional standalone Postgres
+  hosts: vps
+  roles:
+    - docker
+    - deploy
+    - db

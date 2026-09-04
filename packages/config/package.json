@@ -1,0 +1,25 @@
+{
+  "name": "@friend-live/config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "tsconfig",
+    "eslint"
+  ],
+  "exports": {
+    "./tsconfig/base.json": "./tsconfig/base.json",
+    "./tsconfig/react.json": "./tsconfig/react.json",
+    "./tsconfig/node.json": "./tsconfig/node.json",
+    "./eslint/base.js": "./eslint/base.js",
+    "./vite/react.js": "./vite/react.js"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.3",
+    "vite": "^5.4.11"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.14.0",
+    "typescript-eslint": "^8.14.0"
+  }
+}

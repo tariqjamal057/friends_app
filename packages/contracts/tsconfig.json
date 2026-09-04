@@ -1,0 +1,7 @@
+{
+  "extends": "@friend-live/config/tsconfig/react.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo"
+  },
+  "include": ["src"]
+}

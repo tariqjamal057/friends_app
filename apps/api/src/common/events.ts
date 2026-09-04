@@ -1,0 +1,31 @@
+/** Internal event names for cross-module communication (EventEmitter2). */
+export const InternalEvent = {
+  StreamStarted: 'stream.started',
+  StreamEnded: 'stream.ended',
+  ViewerCount: 'stream.viewer-count',
+  ChatMessage: 'chat.message',
+  NewProducer: 'rtc.new-producer',
+  GiftSent: 'gift.sent',
+  WalletBalance: 'wallet.balance',
+  DirectMessage: 'dm.message',
+  SessionRequested: 'session.requested',
+  SessionAccepted: 'session.accepted',
+  SessionDeclined: 'session.declined',
+  SessionCancelled: 'session.cancelled',
+  SessionEnded: 'session.ended',
+  SessionLowBalance: 'session.low-balance',
+  SessionTick: 'session.tick',
+  PrivateGroupAnnounced: 'private-group.announced',
+  PrivateGroupStarted: 'private-group.started',
+  PrivateGroupCancelled: 'private-group.cancelled',
+  PrivateGroupJoined: 'private-group.joined',
+  CreatorInCall: 'creator.in-call',
+  CreatorCallEnded: 'creator.call-ended',
+  CreatorStatusChanged: 'creator.status-changed',
+  NotificationCreated: 'notification.created',
+
+  // Phase 3
+  ModerationNotice: 'moderation.notice',
+  StreamStopped: 'stream.stopped',
+  ReportFiled: 'report.filed',
+} as const;

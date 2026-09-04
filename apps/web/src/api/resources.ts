@@ -1,0 +1,225 @@
+import type {
+  Category,
+  CategoryNode,
+  CreatorProfile,
+  Page,
+  PublicUser,
+  Room,
+  RoomParticipant,
+  SearchResult,
+  TokenPackage,
+  PaymentOrder,
+  PaymentResult,
+  WalletOverview,
+  TokenLedgerEntry,
+  GiftCatalogItem,
+  PrivateSession,
+  Membership,
+  MembershipPlan,
+  Notification,
+  ConversationSummary,
+  Message,
+  SessionRates,
+  ReportDto,
+  CreateReportRequest,
+  BlockedUserRow,
+  UserPreferences,
+  UserPrivacy,
+  SessionInfo,
+  HelpCategoryDto,
+  HelpArticleDto,
+  HelpArticleSummaryDto,
+  SupportTicketDetailDto,
+  SupportTicketDto,
+  SupportMessageDto,
+} from '@friend-live/contracts';
+import { api } from './client';
+
+export const usersApi = {
+  me: () => api.get<PublicUser>('/users/me'),
+  get: (id: string) => api.get<PublicUser>(`/users/${id}`),
+  update: (input: Record<string, unknown>) => api.patch<PublicUser>('/users/me', input),
+  followers: (id: string, cursor?: string) =>
+    api.get<Page<PublicUser>>(`/users/${id}/followers`, { cursor }),
+  following: (id: string, cursor?: string) =>
+    api.get<Page<PublicUser>>(`/users/${id}/following`, { cursor }),
+  follow: (id: string) => api.post<void>(`/users/${id}/follow`),
+  unfollow: (id: string) => api.delete<void>(`/users/${id}/follow`),
+  creatorByHandle: (handle: string) => api.get<CreatorProfile>(`/users/handle/${handle}`),
+  sessionRates: (id: string) => api.get<SessionRates>(`/users/${id}/session-rates`),
+};
+
+export const categoriesApi = {
+  list: () => api.get<Category[]>('/categories'),
+  tree: () => api.get<CategoryNode[]>('/categories/tree'),
+};
+
+export interface UpcomingStream {
+  id: string;
+  title: string;
+  description?: string | null;
+  scheduledAt: string;
+  creatorName?: string | null;
+  creatorHandle?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface DiscoverFeed {
+  items: Room[];
+  nextCursor: string | null;
+  upcoming?: UpcomingStream[];
+}
+
+export interface DiscoverParams {
+  cursor?: string;
+  category?: string;
+  subcategory?: string;
+  sort?: string;
+  language?: string;
+  maxPrice?: number;
+  live?: boolean;
+}
+
+export const discoverApi = {
+  feed: (params: DiscoverParams = {}) => api.get<DiscoverFeed>('/discover', { ...params }),
+  search: (q: string, type?: string) =>
+    api.get<SearchResult[]>('/search', { q, type }),
+};
+
+export const streamsApi = {
+  live: () => api.get<Room[]>('/streams/live'),
+  get: (id: string) => api.get<Room>(`/streams/${id}`),
+  join: (id: string) => api.post<RoomParticipant>(`/streams/${id}/join`),
+  leave: (id: string) => api.post(`/streams/${id}/leave`),
+  purchase: (id: string) => api.post<{ ok: boolean; purchased: boolean; balance: number }>(`/streams/${id}/purchase`),
+  participants: (id: string) => api.get<RoomParticipant[]>(`/streams/${id}/participants`),
+  pastLives: (creatorId: string) => api.get<Room[]>(`/creators/${creatorId}/lives`),
+  groups: (id: string) => api.get<Room[]>(`/streams/${id}/groups`),
+};
+
+export const walletApi = {
+  overview: () => api.get<WalletOverview>('/wallet'),
+  transactions: (cursor?: string) => api.get<Page<TokenLedgerEntry>>('/wallet/transactions', { cursor }),
+  transaction: (id: string) => api.get<TokenLedgerEntry>(`/wallet/transactions/${id}`),
+};
+
+export const paymentsApi = {
+  packages: () => api.get<TokenPackage[]>('/wallet/packages'),
+  createOrder: (packageId: string) => api.post<PaymentOrder>('/wallet/orders', { packageId }),
+  confirmOrder: (id: string, input: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature?: string }) =>
+    api.post<PaymentResult>(`/wallet/orders/${id}/confirm`, input),
+};
+
+export const giftsApi = {
+  catalog: () => api.get<GiftCatalogItem[]>('/gifts/catalog'),
+};
+
+export const sessionsApi = {
+  request: (creatorId: string, type: 'voice' | 'video') => api.post<PrivateSession>('/sessions', { creatorId, type }),
+  list: () => api.get<PrivateSession[]>('/sessions'),
+  get: (id: string) => api.get<PrivateSession>(`/sessions/${id}`),
+  accept: (id: string) => api.post<PrivateSession>(`/sessions/${id}/accept`),
+  decline: (id: string) => api.post<PrivateSession>(`/sessions/${id}/decline`),
+  cancel: (id: string) => api.post<PrivateSession>(`/sessions/${id}/cancel`),
+  end: (id: string) => api.post<PrivateSession>(`/sessions/${id}/end`),
+  reconnect: (id: string) => api.post<{ ok: boolean; routerRtpCapabilities?: unknown }>(`/sessions/${id}/reconnect`),
+};
+
+export const membershipsApi = {
+  list: () => api.get<Membership[]>('/memberships'),
+  get: (id: string) => api.get<Membership>(`/memberships/${id}`),
+  join: (planId: string) => api.post<Membership>('/memberships', { planId }),
+  cancel: (id: string) => api.post<Membership>(`/memberships/${id}/cancel`),
+  creatorPlans: (creatorId: string) => api.get<MembershipPlan[]>(`/creators/${creatorId}/plans`),
+};
+
+export const conversationsApi = {
+  list: () => api.get<ConversationSummary[]>('/conversations'),
+  open: (creatorId: string) => api.post<{ id: string; type: string; roomId?: string | null }>('/conversations', { creatorId }),
+  messages: (id: string, cursor?: string) => api.get<Page<Message>>(`/conversations/${id}/messages`, { cursor }),
+  send: (id: string, content: string) => api.post<Message>(`/conversations/${id}/messages`, { content }),
+  read: (id: string) => api.patch<{ ok: boolean }>(`/conversations/${id}/read`),
+  block: (id: string) => api.post<{ ok: boolean }>(`/conversations/${id}/block`),
+  archive: (id: string) => api.delete<{ ok: boolean }>(`/conversations/${id}`),
+};
+
+export const notificationsApi = {
+  list: () => api.get<Notification[]>('/notifications'),
+  read: (id: string) => api.patch<Notification>(`/notifications/${id}/read`),
+  readAll: () => api.post<{ ok: boolean }>('/notifications/read-all'),
+};
+
+// --- Phase 3 ---
+
+export const reportsApi = {
+  create: (input: CreateReportRequest) => api.post<ReportDto>('/reports', input),
+};
+
+export const safetyApi = {
+  block: (id: string, reason?: string) => api.post<{ ok: boolean }>(`/users/${id}/block`, { reason }),
+  unblock: (id: string) => api.delete<{ ok: boolean }>(`/users/${id}/block`),
+  blocked: (cursor?: string) => api.get<Page<BlockedUserRow>>('/users/me/blocked', { cursor }),
+};
+
+export const securityApi = {
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api.post<{ ok: boolean }>('/auth/change-password', { currentPassword, newPassword }),
+  enable2fa: () => api.post<{ ok: boolean }>('/auth/2fa/enable'),
+  verify2fa: (code: string) => api.post<{ ok: boolean; twoFactorEnabled: boolean }>('/auth/2fa/verify', { code }),
+  disable2fa: (currentPassword: string) =>
+    api.post<{ ok: boolean; twoFactorEnabled: boolean }>('/auth/2fa/disable', { currentPassword }),
+  sessions: () => api.get<SessionInfo[]>('/auth/sessions'),
+  revokeSession: (id: string) => api.delete<{ ok: boolean }>(`/auth/sessions/${id}`),
+  revokeOthers: () => api.delete<{ ok: boolean; revoked: number }>('/auth/sessions'),
+};
+
+export const preferencesApi = {
+  get: () => api.get<UserPreferences>('/users/me/preferences'),
+  update: (input: Partial<UserPreferences>) => api.put<UserPreferences>('/users/me/preferences', input),
+  privacy: () => api.get<UserPrivacy>('/users/me/privacy'),
+  updatePrivacy: (input: Partial<UserPrivacy>) => api.put<UserPrivacy>('/users/me/privacy', input),
+};
+
+export const helpApi = {
+  categories: () => api.get<HelpCategoryDto[]>('/help/categories'),
+  articles: (categorySlug?: string) => api.get<HelpArticleSummaryDto[]>('/help/articles', categorySlug ? { category: categorySlug } : undefined),
+  article: (slug: string) => api.get<HelpArticleDto>(`/help/articles/${slug}`),
+};
+
+export const supportApi = {
+  tickets: () => api.get<SupportTicketDto[]>('/support/tickets'),
+  create: (input: { category: string; subject: string; message: string }) =>
+    api.post<SupportTicketDetailDto>('/support/tickets', input),
+  ticket: (id: string) => api.get<SupportTicketDetailDto>(`/support/tickets/${id}`),
+  reply: (id: string, message: string) => api.post<SupportMessageDto>(`/support/tickets/${id}/messages`, { message }),
+};
+
+export const discoveryApi = {
+  liveNow: () => api.get<{ items: Room[] }>('/streams/live-now'),
+  trending: () => api.get<{ items: Room[] }>('/trending'),
+  recommendations: () => api.get<{ items: Room[] }>('/recommendations'),
+  recommendedCreators: () => api.get<{ items: CreatorProfile[] }>('/recommendations/creators'),
+  categoryStreams: (slug: string, sort?: string) =>
+    api.get<{
+      category: { id: string; name: string; slug: string; icon?: string | null; accentColor?: string | null };
+      items: Room[];
+      upcoming: Array<{
+        id: string;
+        title: string;
+        description?: string | null;
+        scheduledAt: string;
+        creatorName?: string | null;
+        creatorHandle?: string | null;
+        avatarUrl?: string | null;
+      }>;
+    }>(`/categories/${slug}/streams`, sort ? { sort } : undefined),
+  filters: () =>
+    api.get<{
+      categories: Array<{ id: string; name: string; slug: string; icon?: string | null; accentColor?: string | null; subcategories: Array<{ id: string; name: string; slug: string }> }>;
+      languages: string[];
+      priceRange: { min: number; max: number };
+      sorts: Array<{ value: string; label: string }>;
+    }>('/search/filters'),
+};
+
+export type DiscoveryFilters = Awaited<ReturnType<typeof discoveryApi.filters>>;

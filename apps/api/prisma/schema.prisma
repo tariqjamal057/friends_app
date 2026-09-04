@@ -1,0 +1,805 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  viewer
+  creator
+  moderator
+  support
+  admin
+}
+
+enum UserStatus {
+  active
+  restricted
+  suspended
+  banned
+}
+
+enum RoomType {
+  public
+  paid_group
+  private_group
+  private_voice
+  private_video
+}
+
+enum RoomStatus {
+  scheduled
+  live
+  paused
+  ended
+  cancelled
+}
+
+enum CreatorStatus {
+  offline
+  live
+  private_group
+  one_to_one
+}
+
+enum VerificationStatus {
+  unverified
+  pending
+  verified
+  rejected
+}
+
+enum MessageKind {
+  text
+  emoji
+  system
+  gift
+}
+
+enum MessageStatus {
+  sent
+  delivered
+  read
+  moderated
+  failed
+}
+
+enum OtpPurpose {
+  register
+  login
+  reset
+  two_factor_enable
+  two_factor_login
+}
+
+enum ParticipantRole {
+  viewer
+  creator
+  moderator
+}
+
+enum LedgerDirection {
+  credit
+  debit
+}
+
+enum LedgerReason {
+  purchase
+  gift
+  group_room
+  private_session
+  membership
+  refund
+  bonus
+  promo
+}
+
+enum PaymentOrderStatus {
+  created
+  paid
+  failed
+  refunded
+}
+
+enum PrivateSessionType {
+  voice
+  video
+}
+
+enum PrivateSessionStatus {
+  requested
+  accepted
+  in_progress
+  ended
+  declined
+  cancelled
+}
+
+enum MembershipPeriod {
+  monthly
+  one_time
+}
+
+enum MembershipStatus {
+  active
+  expired
+  cancelled
+}
+
+enum NotificationType {
+  activity
+  live
+  transaction
+  system
+  action_required
+}
+
+enum ReportTargetType {
+  user
+  stream
+  message
+}
+
+enum ReportStatus {
+  open
+  in_review
+  actioned
+  dismissed
+}
+
+enum ModerationActionType {
+  warn
+  mute
+  ban
+  block
+  suspend
+}
+
+enum TicketStatus {
+  open
+  in_progress
+  resolved
+  closed
+}
+
+enum TicketPriority {
+  low
+  normal
+  high
+  urgent
+}
+
+enum TicketSenderType {
+  user
+  support
+}
+
+enum PayoutStatus {
+  pending
+  processing
+  paid
+  failed
+}
+
+enum ScheduledStreamStatus {
+  scheduled
+  cancelled
+  completed
+}
+
+model User {
+  id             String     @id @default(uuid())
+  email          String?    @unique
+  phone          String?    @unique
+  passwordHash   String?
+  role           UserRole   @default(viewer)
+  status         UserStatus @default(active)
+  displayName    String?
+  bio            String?
+  avatarUrl      String?
+  emailVerified  Boolean    @default(false)
+  phoneVerified  Boolean    @default(false)
+  twoFactorEnabled Boolean  @default(false)
+  preferences      Json?
+  privacy          Json?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  creatorProfile  CreatorProfile?
+  creatorRates    CreatorRates?
+  sessions        UserSession[]
+  otpCodes        OtpCode[]
+  passwordResets  PasswordReset[]
+  rooms           Room[]
+  participants    RoomParticipant[]
+  messages        Message[]
+  followsGiven    Follow[]  @relation("follower")
+  followsReceived Follow[]  @relation("creator")
+  blocksGiven     Block[]   @relation("blocker")
+  blocksReceived  Block[]   @relation("blocked")
+  ledgerEntries   TokenLedger[]
+  paymentOrders   PaymentOrder[]
+  giftsSent       Gift[]    @relation("giftSender")
+  giftsReceived   Gift[]    @relation("giftRecipient")
+  sessionsAsCreator PrivateSession[] @relation("sessionCreator")
+  sessionsAsViewer  PrivateSession[] @relation("sessionViewer")
+  memberships     Membership[]
+  membershipPlans MembershipPlan[]
+  notifications   Notification[]
+  conversationMembers ConversationMember[]
+  reportsFiled    Report[]         @relation("reportReporter")
+  reportsModerated Report[]        @relation("reportModerator")
+  moderationGiven ModerationAction[] @relation("moderationModerator")
+  moderationReceived ModerationAction[] @relation("moderationTarget")
+  supportTickets  SupportTicket[]
+  supportMessages SupportMessage[]
+  auditLogs       AuditLog[]
+  payouts         Payout[]
+  scheduledStreams ScheduledStream[]
+
+  @@map("users")
+}
+
+model UserSession {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceType       String?
+  os               String?
+  browser          String?
+  ipHash           String?
+  refreshTokenHash String?
+  isCurrent        Boolean  @default(true)
+  lastActiveAt     DateTime @default(now())
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model OtpCode {
+  id        String     @id @default(uuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   OtpPurpose
+  hash      String
+  attempts  Int        @default(0)
+  expiresAt DateTime
+  createdAt DateTime   @default(now())
+
+  @@index([userId, purpose])
+  @@map("otp_codes")
+}
+
+model PasswordReset {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("password_resets")
+}
+
+model CreatorProfile {
+  userId             String             @id
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName        String
+  handle             String             @unique
+  bio                String?
+  avatarUrl          String?
+  bannerUrl          String?
+  categories         String[]           @default([])
+  subcategories      String[]           @default([])
+  languages          String[]           @default([])
+  verificationStatus VerificationStatus @default(unverified)
+  presence           CreatorStatus      @default(offline)
+  wordFilters        String[]           @default([])
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@map("creator_profiles")
+}
+
+model CreatorRates {
+  creatorId               String @id
+  creator                 User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  voiceRatePerMinTokens   Int    @default(0)
+  videoRatePerMinTokens   Int    @default(0)
+  groupRoomPriceTokens    Int    @default(0)
+  giftsEnabled            Boolean @default(true)
+  scheduleLeadMinutes     Int    @default(5)
+
+  @@map("creator_rates")
+}
+
+model Follow {
+  followerId String
+  creatorId  String
+  follower   User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  creator    User     @relation("creator", fields: [creatorId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([followerId, creatorId])
+  @@map("follows")
+}
+
+model Block {
+  blockerId String
+  blockedId String
+  reason    String?
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@map("blocks")
+}
+
+model Category {
+  id            String        @id @default(uuid())
+  name          String
+  slug          String        @unique
+  icon          String?
+  accentColor   String?
+  sortOrder     Int           @default(0)
+  active        Boolean       @default(true)
+  rooms         Room[]
+  subcategories Subcategory[]
+  createdAt     DateTime      @default(now())
+
+  @@map("categories")
+}
+
+model Subcategory {
+  id         String   @id @default(uuid())
+  name       String
+  slug       String   @unique
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  rooms      Room[]
+  createdAt  DateTime @default(now())
+
+  @@index([categoryId])
+  @@map("subcategories")
+}
+
+model Room {
+  id                  String      @id @default(uuid())
+  creatorId           String
+  creator             User        @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  type                RoomType    @default(public)
+  title               String
+  description         String?
+  categoryId          String?
+  category            Category?   @relation(fields: [categoryId], references: [id])
+  subcategoryId       String?
+  subcategory         Subcategory? @relation(fields: [subcategoryId], references: [id])
+  language            String?
+  status              RoomStatus  @default(scheduled)
+  priceTokens         Int         @default(0)
+  participantLimit    Int         @default(0)
+  currentParticipants Int         @default(0)
+  startedAt           DateTime?
+  endedAt             DateTime?
+  mediasoupRoomId     String?
+  parentRoomId        String?
+  parentRoom          Room?       @relation("room_parent", fields: [parentRoomId], references: [id], onDelete: Cascade)
+  childRooms          Room[]      @relation("room_parent")
+  scheduledForAt      DateTime?
+  participants        RoomParticipant[]
+  conversations       Conversation[]
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([subcategoryId])
+  @@index([parentRoomId])
+  @@map("rooms")
+}
+
+model RoomParticipant {
+  roomId   String
+  userId   String
+  room     Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     ParticipantRole @default(viewer)
+  muted    Boolean         @default(false)
+  joinedAt DateTime        @default(now())
+  leftAt   DateTime?
+
+  @@id([roomId, userId])
+  @@index([userId])
+  @@map("room_participants")
+}
+
+model Conversation {
+  id            String    @id @default(uuid())
+  type          String    @default("room")
+  roomId        String?
+  room          Room?     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  lastMessageAt DateTime?
+  members       ConversationMember[]
+  messages      Message[]
+  createdAt     DateTime  @default(now())
+
+  @@index([roomId])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id              String        @id @default(uuid())
+  conversationId  String
+  conversation    Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId        String
+  sender          User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  kind            MessageKind   @default(text)
+  content         String
+  status          MessageStatus @default(sent)
+  moderatedReason String?
+  createdAt       DateTime      @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model PinnedMessage {
+  roomId    String
+  messageId String
+  pinnedBy  String
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@id([roomId, messageId])
+  @@map("pinned_messages")
+}
+
+model TokenLedger {
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction      LedgerDirection
+  amountTokens   Int
+  reason         LedgerReason
+  refType        String?
+  refId          String?
+  balanceAfter   Int
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@map("token_ledger")
+}
+
+model TokenPackage {
+  id          String  @id @default(uuid())
+  name        String
+  tokens      Int
+  bonusTokens Int     @default(0)
+  priceInr    Int
+  currency    String  @default("INR")
+  active      Boolean @default(true)
+  popular     Boolean @default(false)
+  sortOrder   Int     @default(0)
+
+  @@map("token_packages")
+}
+
+model PaymentOrder {
+  id                String             @id @default(uuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packageId         String?
+  razorpayOrderId   String             @unique
+  razorpayPaymentId String?
+  amountInr         Int
+  tokens            Int
+  bonusTokens       Int
+  status            PaymentOrderStatus @default(created)
+  paidAt            DateTime?
+  createdAt         DateTime           @default(now())
+
+  @@index([userId])
+  @@map("payment_orders")
+}
+
+model GiftCatalog {
+  id         String  @id @default(uuid())
+  name       String
+  iconUrl    String?
+  tokenPrice Int
+  active     Boolean @default(true)
+  sortOrder  Int     @default(0)
+
+  gifts Gift[]
+
+  @@map("gift_catalog")
+}
+
+model Gift {
+  id             String      @id @default(uuid())
+  roomId         String
+  senderId       String
+  recipientId    String
+  giftId         String
+  amountTokens   Int
+  idempotencyKey String      @unique
+  sender         User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  gift           GiftCatalog @relation(fields: [giftId], references: [id])
+  createdAt      DateTime    @default(now())
+
+  @@index([roomId])
+  @@index([senderId])
+  @@map("gifts")
+}
+
+model PrivateSession {
+  id                String               @id @default(uuid())
+  creatorId         String
+  viewerId          String
+  creator           User                 @relation("sessionCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  viewer            User                 @relation("sessionViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  type              PrivateSessionType
+  status            PrivateSessionStatus @default(requested)
+  ratePerMinTokens  Int
+  startedAt         DateTime?
+  endedAt           DateTime?
+  durationSec       Int                  @default(0)
+  totalTokens       Int                  @default(0)
+  mediasoupRoomId   String?
+  billingTicks      SessionBillingTick[]
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([creatorId, status])
+  @@index([viewerId])
+  @@map("private_sessions")
+}
+
+model SessionBillingTick {
+  id        String         @id @default(uuid())
+  sessionId String
+  session   PrivateSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tickAt    DateTime       @default(now())
+  tokens    Int
+
+  @@index([sessionId, tickAt])
+  @@map("session_billing_ticks")
+}
+
+model MembershipPlan {
+  id           String           @id @default(uuid())
+  creatorId    String
+  creator      User             @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  name         String
+  priceTokens  Int
+  period       MembershipPeriod @default(monthly)
+  benefitsJson String?
+  active       Boolean          @default(true)
+  memberships  Membership[]
+  createdAt    DateTime         @default(now())
+
+  @@index([creatorId])
+  @@map("membership_plans")
+}
+
+model Membership {
+  id          String           @id @default(uuid())
+  userId      String
+  planId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan        MembershipPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  status      MembershipStatus @default(active)
+  startedAt   DateTime         @default(now())
+  renewsAt    DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([userId])
+  @@index([planId])
+  @@map("memberships")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  dataJson  String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// --- Phase 3: Trust, Ops, Admin ---
+
+model Report {
+  id          String           @id @default(uuid())
+  reporterId  String
+  reporter    User             @relation("reportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType  ReportTargetType
+  targetId    String
+  reason      String
+  description String?
+  status      ReportStatus     @default(open)
+  moderatorId String?
+  moderator   User?            @relation("reportModerator", fields: [moderatorId], references: [id], onDelete: SetNull)
+  resolution  String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  actions ModerationAction[]
+
+  @@index([status, createdAt])
+  @@index([reporterId, targetType, targetId])
+  @@map("reports")
+}
+
+model ModerationAction {
+  id           String               @id @default(uuid())
+  moderatorId  String
+  moderator    User                 @relation("moderationModerator", fields: [moderatorId], references: [id], onDelete: Cascade)
+  targetUserId String
+  targetUser   User                 @relation("moderationTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  reportId     String?
+  report       Report?              @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  action       ModerationActionType
+  durationSec  Int?
+  reason       String
+  expiresAt    DateTime?
+  createdAt    DateTime             @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([moderatorId])
+  @@map("moderation_actions")
+}
+
+model SupportTicket {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String
+  subject   String
+  status    TicketStatus  @default(open)
+  priority  TicketPriority @default(normal)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  messages SupportMessage[]
+
+  @@index([userId, status])
+  @@index([status, updatedAt])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id            String           @id @default(uuid())
+  ticketId      String
+  ticket        SupportTicket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId      String?
+  sender        User?            @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  senderType    TicketSenderType
+  message       String
+  attachmentUrl String?
+  createdAt     DateTime         @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model HelpCategory {
+  id        String  @id @default(uuid())
+  name      String
+  slug      String  @unique
+  sortOrder Int     @default(0)
+  active    Boolean @default(true)
+
+  articles HelpArticle[]
+
+  @@map("help_categories")
+}
+
+model HelpArticle {
+  id         String       @id @default(uuid())
+  categoryId String
+  category   HelpCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  title      String
+  slug       String       @unique
+  body       String
+  active     Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([categoryId])
+  @@map("help_articles")
+}
+
+model AuditLog {
+  id         String  @id @default(uuid())
+  actorId    String
+  actor      User    @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  action     String
+  entityType String
+  entityId   String?
+  metaJson   Json?
+  ipHash     String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@map("audit_logs")
+}
+
+model FeatureFlag {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  enabled     Boolean  @default(false)
+  description String?
+  roles       String[] @default([])
+  updatedAt   DateTime @updatedAt
+
+  @@map("feature_flags")
+}
+
+model Payout {
+  id        String       @id @default(uuid())
+  creatorId String
+  creator   User         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  amountInr Int
+  status    PayoutStatus @default(pending)
+  reference String?
+  period    String
+  notes     String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([creatorId, status])
+  @@map("payouts")
+}
+
+model ScheduledStream {
+  id          String                @id @default(uuid())
+  creatorId   String
+  creator     User                  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  scheduledAt DateTime
+  status      ScheduledStreamStatus @default(scheduled)
+  roomId      String?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  @@index([creatorId, status])
+  @@index([status, scheduledAt])
+  @@map("scheduled_streams")
+}

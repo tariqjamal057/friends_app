@@ -1,0 +1,63 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ScheduleModule as NestScheduleModule } from '@nestjs/schedule';
+import { AdminModule } from './admin/admin.module';
+import { AuditModule } from './audit/audit.module';
+import { AuthModule } from './auth/auth.module';
+import { CategoriesModule } from './categories/categories.module';
+import { ChatModule } from './chat/chat.module';
+import { EventsModule } from './events/events.module';
+import { GiftsModule } from './gifts/gifts.module';
+import { HelpModule } from './help/help.module';
+import { LiveModeModule } from './live-mode/live-mode.module';
+import { MediaModule } from './media/media.module';
+import { MembershipsModule } from './memberships/memberships.module';
+import { MessagesModule } from './messages/messages.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { PaymentsModule } from './payments/payments.module';
+import { PresenceModule } from './presence/presence.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
+import { ReportsModule } from './reports/reports.module';
+import { ScheduleModule } from './schedule/schedule.module';
+import { SessionsModule } from './sessions/sessions.module';
+import { StreamsModule } from './streams/streams.module';
+import { StudioModule } from './studio/studio.module';
+import { SupportModule } from './support/support.module';
+import { UsersModule } from './users/users.module';
+import { WalletModule } from './wallet/wallet.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    EventEmitterModule.forRoot(),
+    NestScheduleModule.forRoot(),
+    PrismaModule,
+    RedisModule,
+    AuditModule,
+    MediaModule,
+    LiveModeModule,
+    PresenceModule,
+    AuthModule,
+    UsersModule,
+    CategoriesModule,
+    StreamsModule,
+    StudioModule,
+    ScheduleModule,
+    ChatModule,
+    EventsModule,
+    AdminModule,
+    WalletModule,
+    PaymentsModule,
+    GiftsModule,
+    SessionsModule,
+    MembershipsModule,
+    MessagesModule,
+    NotificationsModule,
+    ReportsModule,
+    HelpModule,
+    SupportModule,
+  ],
+})
+export class AppModule {}

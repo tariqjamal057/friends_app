@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.github
+.opencode
+.idea
+.vscode
+*.log
+deploy/.env
+phase
+.turbo
+coverage

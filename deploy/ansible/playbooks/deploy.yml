@@ -1,0 +1,5 @@
+---
+- name: (Re)deploy Friend Live (rebuild + migrate)
+  hosts: vps
+  roles:
+    - deploy

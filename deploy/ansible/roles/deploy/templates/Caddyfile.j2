@@ -1,0 +1,33 @@
+# Caddyfile — rendered by Ansible. Automatic Let's Encrypt TLS.
+{% if caddy_tls_mode == 'email' and caddy_acme_email %}
+{
+    email {{ caddy_acme_email }}
+}
+{% endif %}
+
+app.leadsdoctor.duckdns.org {
+{% if caddy_tls_mode == 'email' %}
+    reverse_proxy web:80
+{% else %}
+    tls internal
+    reverse_proxy web:80
+{% endif %}
+}
+
+studio.leadsdoctor.duckdns.org {
+{% if caddy_tls_mode == 'email' %}
+    reverse_proxy studio:80
+{% else %}
+    tls internal
+    reverse_proxy studio:80
+{% endif %}
+}
+
+admin.leadsdoctor.duckdns.org {
+{% if caddy_tls_mode == 'email' %}
+    reverse_proxy admin:80
+{% else %}
+    tls internal
+    reverse_proxy admin:80
+{% endif %}
+}

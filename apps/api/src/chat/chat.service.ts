@@ -1,0 +1,110 @@
+import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { HttpStatus } from '@nestjs/common';
+import type { MessageKind } from '@friend-live/contracts';
+import { PrismaService } from '../prisma/prisma.module';
+import { AppError } from '../common/app-error';
+import { ErrorCode } from '../common/error-codes';
+import { InternalEvent } from '../common/events';
+
+const MESSAGE_SELECT = {
+  id: true,
+  conversationId: true,
+  senderId: true,
+  kind: true,
+  content: true,
+  status: true,
+  moderatedReason: true,
+  createdAt: true,
+} as const;
+
+@Injectable()
+export class ChatService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly events: EventEmitter2,
+  ) {}
+
+  async getMessages(conversationId: string, cursor?: string) {
+    const conversation = await this.prisma.conversation.findUnique({ where: { id: conversationId } });
+    if (!conversation) {
+      throw new AppError({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.CONVERSATION_NOT_FOUND,
+        detail: 'Conversation not found.',
+      });
+    }
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId },
+      take: 50,
+      skip: cursor ? 1 : 0,
+      cursor: cursor ? { id: cursor } : undefined,
+      orderBy: { createdAt: 'desc' },
+      select: MESSAGE_SELECT,
+    });
+    return {
+      items: messages.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
+      nextCursor: messages.length === 50 ? messages[messages.length - 1]!.id : null,
+    };
+  }
+
+  /**
+   * Reconnect-safe backlog: only messages newer than the anchor message.
+   * Falls back to the standard recent window when the anchor is unknown.
+   */
+  async getMessagesSince(conversationId: string, sinceMessageId: string) {
+    const anchor = await this.prisma.message.findUnique({
+      where: { id: sinceMessageId },
+      select: { createdAt: true },
+    });
+    if (!anchor) return this.getMessages(conversationId);
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId, createdAt: { gt: anchor.createdAt } },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+      select: MESSAGE_SELECT,
+    });
+    return {
+      items: messages.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
+      nextCursor: null,
+    };
+  }
+
+  async sendMessage(
+    conversationId: string,
+    senderId: string,
+    content: string,
+    kind: MessageKind = 'text',
+    roomId?: string,
+  ) {
+    const message = await this.prisma.message.create({
+      data: { conversationId, senderId, content, kind },
+      select: MESSAGE_SELECT,
+    });
+    await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { lastMessageAt: new Date() },
+    });
+
+    const payload = {
+      roomId,
+      message: { ...message, createdAt: message.createdAt.toISOString() },
+    };
+    this.events.emit(InternalEvent.ChatMessage, payload);
+    return payload.message;
+  }
+
+  async conversationForRoom(roomId: string) {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { roomId, type: 'room' },
+    });
+    if (!conversation) {
+      throw new AppError({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.CONVERSATION_NOT_FOUND,
+        detail: 'Room chat not found.',
+      });
+    }
+    return conversation;
+  }
+}
