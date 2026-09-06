@@ -43,13 +43,34 @@ export class StudioService {
     });
   }
 
-  async updateProfile(userId: string, input: { displayName?: string; bio?: string; categories?: string[]; subcategories?: string[]; languages?: string[] }) {
+  async updateProfile(
+    userId: string,
+    input: {
+      displayName?: string;
+      bio?: string;
+      categories?: string[];
+      subcategories?: string[];
+      languages?: string[];
+      country?: string;
+      ageGroup?: string;
+      ethnicity?: string;
+      bodyType?: string;
+      hairColor?: string;
+      privateShows?: boolean;
+    },
+  ) {
     const data: Record<string, unknown> = {};
     if (input.displayName) data.displayName = input.displayName;
     if (input.bio !== undefined) data.bio = input.bio;
     if (input.categories) data.categories = input.categories;
     if (input.subcategories) data.subcategories = input.subcategories;
     if (input.languages) data.languages = input.languages;
+    if (input.country !== undefined) data.country = input.country || null;
+    if (input.ageGroup !== undefined) data.ageGroup = input.ageGroup || null;
+    if (input.ethnicity !== undefined) data.ethnicity = input.ethnicity || null;
+    if (input.bodyType !== undefined) data.bodyType = input.bodyType || null;
+    if (input.hairColor !== undefined) data.hairColor = input.hairColor || null;
+    if (input.privateShows !== undefined) data.privateShows = input.privateShows;
 
     return this.prisma.creatorProfile.upsert({
       where: { userId },
@@ -97,6 +118,13 @@ export class StudioService {
       categories: profile.categories,
       subcategories: profile.subcategories,
       languages: profile.languages,
+      country: profile.country,
+      ageGroup: profile.ageGroup,
+      ethnicity: profile.ethnicity,
+      bodyType: profile.bodyType,
+      hairColor: profile.hairColor,
+      privateShows: profile.privateShows,
+      popular: profile.popular,
     };
   }
 

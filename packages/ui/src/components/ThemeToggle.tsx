@@ -46,14 +46,15 @@ function Icon({ resolved }: { resolved: ResolvedTheme }) {
   return <SunIcon />;
 }
 
-export function ThemeToggle({ className }: { className?: string }) {
+export function ThemeToggle({ className, includeSystem = true }: { className?: string; includeSystem?: boolean }) {
   const { mode, resolvedMode, setMode } = useTheme();
+  const nextMode = includeSystem ? NEXT_MODE[mode] : resolvedMode === 'dark' ? 'light' : 'dark';
 
   return (
     <button
       type="button"
       className={cn('fl-icon-btn', className)}
-      onClick={() => setMode(NEXT_MODE[mode])}
+      onClick={() => setMode(nextMode)}
       aria-label={`Theme: ${LABEL[mode]}. Click to change.`}
       title={LABEL[mode]}
     >

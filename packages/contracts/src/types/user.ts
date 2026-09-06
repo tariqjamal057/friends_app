@@ -21,6 +21,13 @@ export interface CreatorProfile {
   categories: string[];
   subcategories: string[];
   languages: string[];
+  country?: string | null;
+  ageGroup?: string | null;
+  ethnicity?: string | null;
+  bodyType?: string | null;
+  hairColor?: string | null;
+  privateShows: boolean;
+  popular: boolean;
   verificationStatus: VerificationStatus;
   presence: CreatorStatus;
   liveRoomId?: string | null;

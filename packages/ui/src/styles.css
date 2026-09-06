@@ -2640,7 +2640,13 @@ video {
   grid-template-columns: 264px minmax(0, 1fr);
   gap: var(--fl-space-5);
   align-items: start;
-  max-width: 1280px;
+  width: 100%;
+  max-width: none;
+}
+
+/* Results grid fills the viewport; tighter gap for square cards. */
+.fl-discover .fl-grid {
+  gap: var(--fl-space-2);
 }
 
 .fl-discover__aside {
@@ -2866,6 +2872,9 @@ video {
   padding: 6px 10px 6px 22px;
   margin-left: 14px;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   transition: background-color var(--fl-motion-fast), color var(--fl-motion-fast),
     border-color var(--fl-motion-fast);
 }
@@ -2880,6 +2889,20 @@ video {
   color: var(--fl-brand-text);
   background: var(--fl-brand-wash);
   border-left-color: var(--fl-brand-500);
+}
+
+.fl-subcat__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-subcat__count {
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+  margin-left: var(--fl-space-1);
 }
 
 /* Upcoming strip on the results pane */

@@ -72,6 +72,13 @@ export class StreamsController {
     @Query('language') language?: string,
     @Query('maxPrice') maxPrice?: string,
     @Query('live') live?: string,
+    @Query('country') country?: string,
+    @Query('ageGroup') ageGroup?: string,
+    @Query('ethnicity') ethnicity?: string,
+    @Query('bodyType') bodyType?: string,
+    @Query('hairColor') hairColor?: string,
+    @Query('privateShows') privateShows?: string,
+    @Query('popular') popular?: string,
   ) {
     return this.streams.discover({
       cursor: cursor || undefined,
@@ -81,6 +88,13 @@ export class StreamsController {
       language: language || undefined,
       maxPrice: maxPrice !== undefined && maxPrice !== '' ? Number(maxPrice) : undefined,
       live: live === 'true' || live === '1',
+      country: country || undefined,
+      ageGroup: ageGroup || undefined,
+      ethnicity: ethnicity || undefined,
+      bodyType: bodyType || undefined,
+      hairColor: hairColor || undefined,
+      privateShows: privateShows === 'true' || privateShows === '1' ? true : privateShows === 'false' || privateShows === '0' ? false : undefined,
+      popular: popular === 'true' || popular === '1' ? true : popular === 'false' || popular === '0' ? false : undefined,
     });
   }
 

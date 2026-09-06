@@ -300,6 +300,13 @@ model CreatorProfile {
   categories         String[]           @default([])
   subcategories      String[]           @default([])
   languages          String[]           @default([])
+  country            String?
+  ageGroup           String?
+  ethnicity          String?
+  bodyType           String?
+  hairColor          String?
+  privateShows       Boolean            @default(false)
+  popular            Boolean            @default(false)
   verificationStatus VerificationStatus @default(unverified)
   presence           CreatorStatus      @default(offline)
   wordFilters        String[]           @default([])

@@ -16,7 +16,7 @@ export function StreamCard({ room, compact = false, onClick, media }: StreamCard
   const isPaused = room.status === 'paused';
   return (
     <Card className="fl-stream-card" onClick={onClick}>
-      <div className="fl-stream-card__media fl-live-shell" style={{ aspectRatio: compact ? '16/9' : '16/10' }}>
+      <div className="fl-stream-card__media fl-live-shell" style={{ aspectRatio: compact ? '16/9' : '1 / 1' }}>
         {media ? (
           media
         ) : room.creator.avatarUrl ? (

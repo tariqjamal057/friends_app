@@ -27,6 +27,35 @@ class UpdateProfileDto {
   @IsOptional()
   @IsArray()
   languages?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  country?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  ageGroup?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  ethnicity?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  bodyType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  hairColor?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  privateShows?: boolean;
 }
 
 class UpdateRatesDto {

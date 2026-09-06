@@ -35,6 +35,7 @@ export function BroadcasterRoomPage() {
   const [creating, setCreating] = useState(false);
   const [groupError, setGroupError] = useState<string | null>(null);
   const [responding, setResponding] = useState(false);
+  const [ending, setEnding] = useState(false);
 
   useEffect(() => {
     if (roomId) void start(roomId, { video: true });
@@ -61,9 +62,21 @@ export function BroadcasterRoomPage() {
   }
 
   async function endStream() {
-    await stop();
-    await studioApi.endStream(roomId!);
-    navigate('/');
+    if (!roomId || ending) return;
+    setEnding(true);
+    try {
+      await studioApi.endStream(roomId);
+      try {
+        await stop();
+      } catch {
+        // The server is already ended; local media cleanup should not block navigation.
+      }
+      toast('Broadcast ended.', 'success');
+      navigate('/');
+    } catch (err) {
+      setEnding(false);
+      toast(err instanceof Error ? err.message : 'Could not end broadcast.', 'error');
+    }
   }
 
   async function respondToSession(accept: boolean) {
@@ -88,7 +101,7 @@ export function BroadcasterRoomPage() {
   }
 
   return (
-    <div className="fl-live-room">
+    <div className="fl-live-room studio-live-page">
       {error ? (
         <div className="fl-error" role="alert" style={{ margin: 'var(--fl-space-2) 0' }}>
           {error}
@@ -97,11 +110,11 @@ export function BroadcasterRoomPage() {
           </Button>
         </div>
       ) : null}
-      <header className="fl-live-room__header">
+      <header className="fl-live-room__header studio-live-header">
         <div className="fl-live-room__creator">
           <Avatar src={user?.avatarUrl} alt={user?.email ?? 'Creator'} size={40} status="live" />
           <div className="fl-live-room__creator-copy">
-            <div className="fl-row" style={{ gap: 'var(--fl-space-2)' }}>
+            <div className="fl-row studio-live-header__identity" style={{ gap: 'var(--fl-space-2)' }}>
               <strong>{user?.email ?? 'Creator broadcast'}</strong>
               <Badge variant={isPaused ? 'neutral' : 'live'}>{isPaused ? 'Paused' : 'Live'}</Badge>
               <span className="fl-hint">{viewerCount} watching</span>
@@ -115,19 +128,19 @@ export function BroadcasterRoomPage() {
         </div>
       </header>
 
-      <div className="fl-live-room__main">
-        <section className="fl-live-room__media-column">
-          <div className="fl-live-room__chips" aria-label="Broadcast controls">
+      <div className="fl-live-room__main studio-live-main">
+        <section className="fl-live-room__media-column studio-live-media-column">
+          <div className="fl-live-room__chips studio-live-toolbar" aria-label="Broadcast controls">
             <span className="fl-live-room__chip fl-live-room__chip--active">Live broadcast</span>
             {switching ? <span className="fl-live-room__chip">Switching…</span> : null}
             <span className="fl-live-room__chip">{viewerCount.toLocaleString()} viewers</span>
             <span className="fl-live-room__chip">Public room</span>
             <span className="fl-live-room__chips-spacer" />
             <Button size="sm" variant="secondary" onClick={togglePause}>{isPaused ? 'Resume stream' : 'Pause stream'}</Button>
-            <Button size="sm" variant="danger" onClick={endStream}>End stream</Button>
+             <Button size="sm" variant="danger" loading={ending} disabled={ending} onClick={endStream}>End stream</Button>
           </div>
 
-          <div className="fl-live-room__media">
+          <div className="fl-live-room__media studio-live-media">
             <div style={{ position: 'relative' }}>
               <LiveRoomShell state={state} title="Broadcast preview" viewerCount={viewerCount}>
                 <video ref={previewRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
@@ -135,7 +148,7 @@ export function BroadcasterRoomPage() {
             </div>
           </div>
 
-          <div className="fl-live-room__action-bar">
+          <div className="fl-live-room__action-bar studio-live-action-bar">
             <div className="fl-live-room__action-group">
               <span className="fl-badge fl-badge--neutral">Broadcast status: {state}</span>
               <span className="fl-badge fl-badge--neutral">Private groups: {(groups ?? []).length}</span>
@@ -146,7 +159,7 @@ export function BroadcasterRoomPage() {
             </div>
           </div>
 
-          <div className="fl-card fl-stack" style={{ padding: 'var(--fl-space-4)' }}>
+          <div className="fl-card fl-stack studio-group-card" style={{ padding: 'var(--fl-space-4)' }}>
             <div>
               <h1 className="fl-card__title">Private group rooms</h1>
               <p style={{ margin: 0, color: 'var(--fl-neutral-600)' }}>Create and manage paid rooms without leaving the broadcast.</p>
@@ -170,15 +183,15 @@ export function BroadcasterRoomPage() {
           </div>
         </section>
 
-        <aside className="fl-live-room__chat-column">
-          <div className="fl-live-room__chat-header">
+        <aside className="fl-live-room__chat-column studio-live-chat-column">
+          <div className="fl-live-room__chat-header studio-live-chat-header">
             <div className="fl-live-room__chat-tabs">
               <button className="fl-live-room__chip fl-live-room__chip--active" type="button">Public chat</button>
               <button className="fl-live-room__chip" type="button">Moderation</button>
             </div>
             <span className="fl-hint">Creator view</span>
           </div>
-          <div className="fl-live-room__chat-panel">
+          <div className="fl-live-room__chat-panel studio-live-chat-panel">
             <div className="fl-card__body fl-toolbar" style={{ borderBottom: '1px solid var(--fl-neutral-200)' }}>
               <strong>Room messages</strong>
               <Button size="sm" variant="ghost">Moderate</Button>

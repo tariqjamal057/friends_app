@@ -78,6 +78,13 @@ export interface DiscoverParams {
   language?: string;
   maxPrice?: number;
   live?: boolean;
+  country?: string;
+  ageGroup?: string;
+  ethnicity?: string;
+  bodyType?: string;
+  hairColor?: string;
+  privateShows?: boolean;
+  popular?: boolean;
 }
 
 export const discoverApi = {
@@ -219,6 +226,15 @@ export const discoveryApi = {
       languages: string[];
       priceRange: { min: number; max: number };
       sorts: Array<{ value: string; label: string }>;
+      specials: {
+        country: Array<{ value: string; label: string; count: number }>;
+        ageGroup: Array<{ value: string; label: string; count: number }>;
+        ethnicity: Array<{ value: string; label: string; count: number }>;
+        bodyType: Array<{ value: string; label: string; count: number }>;
+        hairColor: Array<{ value: string; label: string; count: number }>;
+        privateShows: { count: number };
+        popular: { count: number };
+      };
     }>('/search/filters'),
 };
 

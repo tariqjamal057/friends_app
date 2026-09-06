@@ -42,6 +42,11 @@ class UpdateAdminUserDto {
   role?: 'viewer' | 'creator' | 'moderator' | 'support' | 'admin';
 }
 
+class SetPopularDto {
+  @IsBoolean()
+  popular!: boolean;
+}
+
 class VerificationDecisionDto {
   @IsIn(['approve', 'reject'])
   decision!: 'approve' | 'reject';
@@ -240,6 +245,17 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.admin.updateUser(user.id, id, dto, req.ip);
+  }
+
+  @Patch('users/:id/popular')
+  @Roles('admin')
+  setPopular(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: SetPopularDto,
+    @Req() req: Request,
+  ) {
+    return this.admin.setPopular(user.id, id, dto.popular, req.ip);
   }
 
   // --- Creator verification ---

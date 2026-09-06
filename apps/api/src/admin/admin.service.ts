@@ -141,6 +141,25 @@ export class AdminService {
     return this.serializeUserRow(updated);
   }
 
+  // --- Creator popular flag ---
+
+  async setPopular(actorId: string, userId: string, popular: boolean, ip?: string) {
+    const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
+    if (!profile) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'Creator not found.' });
+    }
+    const updated = await this.prisma.creatorProfile.update({ where: { userId }, data: { popular } });
+    await this.audit.log({
+      actorId,
+      action: popular ? 'admin.mark_popular' : 'admin.unmark_popular',
+      entityType: 'creator',
+      entityId: userId,
+      meta: { popular },
+      ip,
+    });
+    return { userId, popular: updated.popular };
+  }
+
   // --- Verification queue ---
 
   async verificationQueue(status?: string) {

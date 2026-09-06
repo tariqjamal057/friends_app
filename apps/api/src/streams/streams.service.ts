@@ -48,6 +48,13 @@ export interface DiscoverQuery {
   language?: string;
   maxPrice?: number;
   live?: boolean;
+  country?: string;
+  ageGroup?: string;
+  ethnicity?: string;
+  bodyType?: string;
+  hairColor?: string;
+  privateShows?: boolean;
+  popular?: boolean;
 }
 
 @Injectable()
@@ -92,9 +99,21 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
     const where: Prisma.RoomWhereInput = { type: 'public' };
     where.status = query.live ? { in: ['live', 'paused'] } : { in: ['live', 'paused', 'ended'] };
 
+    const profileFilters: Prisma.CreatorProfileWhereInput[] = [];
     if (query.language) {
-      where.creator = { creatorProfile: { languages: { has: query.language } } };
+      profileFilters.push({ languages: { has: query.language } });
     }
+    if (query.country) profileFilters.push({ country: query.country });
+    if (query.ageGroup) profileFilters.push({ ageGroup: query.ageGroup });
+    if (query.ethnicity) profileFilters.push({ ethnicity: query.ethnicity });
+    if (query.bodyType) profileFilters.push({ bodyType: query.bodyType });
+    if (query.hairColor) profileFilters.push({ hairColor: query.hairColor });
+    if (query.privateShows !== undefined) profileFilters.push({ privateShows: query.privateShows });
+    if (query.popular !== undefined) profileFilters.push({ popular: query.popular });
+    if (profileFilters.length > 0) {
+      where.creator = { creatorProfile: { AND: profileFilters } };
+    }
+
     if (query.maxPrice !== undefined) {
       where.priceTokens = { lte: query.maxPrice };
     }
@@ -318,7 +337,15 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
         avatarUrl: p.avatarUrl,
         bannerUrl: p.bannerUrl,
         categories: p.categories,
+        subcategories: p.subcategories,
         languages: p.languages,
+        country: p.country,
+        ageGroup: p.ageGroup,
+        ethnicity: p.ethnicity,
+        bodyType: p.bodyType,
+        hairColor: p.hairColor,
+        privateShows: p.privateShows,
+        popular: p.popular,
         verificationStatus: p.verificationStatus,
         presence: p.presence,
         followerCount,
@@ -381,14 +408,46 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
         where: { active: true },
         orderBy: { sortOrder: 'asc' },
       }),
-      this.prisma.creatorProfile.findMany({ select: { languages: true }, distinct: ['languages'] }),
+      this.prisma.creatorProfile.findMany({
+        select: {
+          languages: true,
+          country: true,
+          ageGroup: true,
+          ethnicity: true,
+          bodyType: true,
+          hairColor: true,
+          privateShows: true,
+          popular: true,
+        },
+        where: { presence: { in: ['live', 'private_group', 'one_to_one'] } },
+      }),
     ]);
     const languages = [...new Set(profiles.flatMap((p) => p.languages))].filter(Boolean).sort();
+
     const priceRange = await this.prisma.room.aggregate({
       where: { type: { in: ['paid_group'] }, status: { in: ['live', 'paused'] } },
       _min: { priceTokens: true },
       _max: { priceTokens: true },
     });
+
+    const facet = (key: 'country' | 'ageGroup' | 'ethnicity' | 'bodyType' | 'hairColor') => {
+      const counts = new Map<string, number>();
+      for (const p of profiles) {
+        const v = p[key];
+        if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+      return [...counts.entries()]
+        .map(([value, count]) => ({ value, label: value, count }))
+        .sort((a, b) => b.count - a.count);
+    };
+
+    let privateShowsCount = 0;
+    let popularCount = 0;
+    for (const p of profiles) {
+      if (p.privateShows) privateShowsCount += 1;
+      if (p.popular) popularCount += 1;
+    }
+
     return {
       categories: categories.map((c) => ({
         id: c.id,
@@ -409,6 +468,15 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
         { value: 'price_low', label: 'Price: low to high' },
         { value: 'price_high', label: 'Price: high to low' },
       ],
+      specials: {
+        country: facet('country'),
+        ageGroup: facet('ageGroup'),
+        ethnicity: facet('ethnicity'),
+        bodyType: facet('bodyType'),
+        hairColor: facet('hairColor'),
+        privateShows: { count: privateShowsCount },
+        popular: { count: popularCount },
+      },
     };
   }
 

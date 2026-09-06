@@ -117,9 +117,27 @@ export const studioApi = {
       categories: string[];
       subcategories: string[];
       languages: string[];
+      country?: string | null;
+      ageGroup?: string | null;
+      ethnicity?: string | null;
+      bodyType?: string | null;
+      hairColor?: string | null;
+      privateShows: boolean;
+      popular: boolean;
     }>('/studio/creator/status'),
-  updateProfile: (input: { displayName?: string; bio?: string; categories?: string[]; subcategories?: string[]; languages?: string[] }) =>
-    api.put('/studio/profile', input),
+  updateProfile: (input: {
+    displayName?: string;
+    bio?: string;
+    categories?: string[];
+    subcategories?: string[];
+    languages?: string[];
+    country?: string;
+    ageGroup?: string;
+    ethnicity?: string;
+    bodyType?: string;
+    hairColor?: string;
+    privateShows?: boolean;
+  }) => api.put('/studio/profile', input),
   applyVerification: (documentUrl?: string) =>
     api.post<{ ok: boolean }>('/studio/creator/apply', documentUrl ? { documentUrl } : {}),
 };

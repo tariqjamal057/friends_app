@@ -16,6 +16,13 @@ function paramsToFilters(params: URLSearchParams): ActiveDiscoverFilters {
     language: params.get('language') ?? undefined,
     maxPrice: params.get('maxPrice') ? Number(params.get('maxPrice')) : undefined,
     live: params.get('live') === 'true',
+    country: params.get('country') ?? undefined,
+    ageGroup: params.get('ageGroup') ?? undefined,
+    ethnicity: params.get('ethnicity') ?? undefined,
+    bodyType: params.get('bodyType') ?? undefined,
+    hairColor: params.get('hairColor') ?? undefined,
+    privateShows: params.get('privateShows') === 'true',
+    popular: params.get('popular') === 'true',
   };
 }
 
@@ -27,6 +34,13 @@ function filtersToParams(f: ActiveDiscoverFilters): Record<string, string> {
   if (f.language) p.language = f.language;
   if (f.maxPrice !== undefined) p.maxPrice = String(f.maxPrice);
   if (f.live) p.live = 'true';
+  if (f.country) p.country = f.country;
+  if (f.ageGroup) p.ageGroup = f.ageGroup;
+  if (f.ethnicity) p.ethnicity = f.ethnicity;
+  if (f.bodyType) p.bodyType = f.bodyType;
+  if (f.hairColor) p.hairColor = f.hairColor;
+  if (f.privateShows) p.privateShows = 'true';
+  if (f.popular) p.popular = 'true';
   return p;
 }
 
@@ -46,6 +60,13 @@ export function DiscoverPage() {
         language: active.language,
         maxPrice: active.maxPrice,
         live: active.live || undefined,
+        country: active.country,
+        ageGroup: active.ageGroup,
+        ethnicity: active.ethnicity,
+        bodyType: active.bodyType,
+        hairColor: active.hairColor,
+        privateShows: active.privateShows || undefined,
+        popular: active.popular || undefined,
       }),
     [
       active.category,
@@ -54,6 +75,13 @@ export function DiscoverPage() {
       active.language,
       active.maxPrice,
       active.live,
+      active.country,
+      active.ageGroup,
+      active.ethnicity,
+      active.bodyType,
+      active.hairColor,
+      active.privateShows,
+      active.popular,
     ],
   );
 
