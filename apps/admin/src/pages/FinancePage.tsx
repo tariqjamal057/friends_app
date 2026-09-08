@@ -17,7 +17,7 @@ export function FinancePage() {
   const transactions = useApi(() => adminApi.transactions());
   const payouts = useApi(() => adminApi.payouts());
 
-  const [newPayout, setNewPayout] = useState({ creatorId: '', amountInr: '', period: '' });
+  const [newPayout, setNewPayout] = useState({ creatorId: '', amountInr: '', tokens: '', period: '' });
   const [creating, setCreating] = useState(false);
   const [markPaid, setMarkPaid] = useState<AdminPayoutRow | null>(null);
   const [reference, setReference] = useState('');
@@ -30,10 +30,11 @@ export function FinancePage() {
       await adminApi.createPayout({
         creatorId: newPayout.creatorId,
         amountInr: Number(newPayout.amountInr),
+        ...(newPayout.tokens ? { tokens: Number(newPayout.tokens) } : {}),
         period: newPayout.period,
       });
       toast('Payout created.', 'success');
-      setNewPayout({ creatorId: '', amountInr: '', period: '' });
+      setNewPayout({ creatorId: '', amountInr: '', tokens: '', period: '' });
       payouts.refetch();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not create payout.', 'error');
@@ -111,6 +112,9 @@ export function FinancePage() {
                 </Field>
                 <Field label="Amount (₹)">
                   <Input type="number" min={1} value={newPayout.amountInr} onChange={(e) => setNewPayout({ ...newPayout, amountInr: e.target.value })} />
+                </Field>
+                <Field label="Tokens settled" hint="Debited from the creator's ledger when marked paid">
+                  <Input type="number" min={0} value={newPayout.tokens} onChange={(e) => setNewPayout({ ...newPayout, tokens: e.target.value })} placeholder="tokens" />
                 </Field>
                 <Field label="Period" hint="e.g. 2026-08">
                   <Input value={newPayout.period} onChange={(e) => setNewPayout({ ...newPayout, period: e.target.value })} placeholder="2026-08" />

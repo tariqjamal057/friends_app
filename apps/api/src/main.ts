@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { uploadsDir } from './uploads/uploads.controller';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 
@@ -16,6 +17,8 @@ async function bootstrap() {
     origin: (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(','),
     credentials: true,
   });
+  // Serve uploaded files (govt ID documents, avatars) as static assets.
+  app.useStaticAssets(uploadsDir(), { prefix: '/uploads' });
 
   app.useGlobalPipes(
     new ValidationPipe({

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 export interface ApiState<T> {
   data: T | null;
+  setData: Dispatch<SetStateAction<T | null>>;
   loading: boolean;
   error: string | null;
   refetch: () => void;
@@ -38,5 +39,5 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: unknown[] = []): ApiS
 
   const refetch = useCallback(() => setNonce((n) => n + 1), []);
 
-  return { data, loading, error, refetch };
+  return { data, setData, loading, error, refetch };
 }

@@ -16,6 +16,7 @@ import { conversationsApi, reportsApi, safetyApi, usersApi } from '../api/resour
 import { useApi } from '../lib/useApi';
 import { usePresence } from '../lib/presence';
 import { CreatorMemberships } from '../components/CreatorMemberships';
+import { CreatorCalls } from '../components/CreatorCalls';
 
 export function CreatorProfilePage() {
   const { handle } = useParams<{ handle: string }>();
@@ -100,6 +101,7 @@ export function CreatorProfilePage() {
             </div>
             {data.bio ? <p>{data.bio}</p> : null}
           </div>
+          <CreatorCalls creatorId={data.userId} />
           <CreatorMemberships creatorId={data.userId} />
         </div>
       )}

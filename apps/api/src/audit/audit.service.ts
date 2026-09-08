@@ -3,7 +3,8 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.module';
 
 export interface AuditEntry {
-  actorId: string;
+  /** null for system-initiated entries (sweeps, reconcilers). */
+  actorId?: string | null;
   action: string;
   entityType: string;
   entityId?: string | null;

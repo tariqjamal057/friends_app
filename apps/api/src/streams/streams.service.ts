@@ -14,7 +14,7 @@ import { ErrorCode } from '../common/error-codes';
 import { InternalEvent } from '../common/events';
 
 export interface CreateStreamInput {
-  title: string;
+  title?: string;
   description?: string;
   categoryId?: string;
   language?: string;
@@ -198,6 +198,91 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       items: rooms.map((r) => this.serialize(r)),
       nextCursor: rooms.length === 20 ? rooms[rooms.length - 1]!.id : null,
       upcoming,
+    };
+  }
+
+  /**
+   * Homepage feed grouped by category — each section renders two rows of
+   * cards on the client, then the next category starts. Without a `category`
+   * param it returns the first page for every active category; with one it
+   * cursor-paginates a single category so sections can load more.
+   */
+  async categoryFeed(query: { category?: string; cursor?: string; take?: number } = {}) {
+    const take = Math.min(Math.max(query.take ?? 12, 4), 40);
+    const ORDER_BY = [{ status: 'asc' as const }, { currentParticipants: 'desc' as const }];
+
+    if (query.category) {
+      const cat = await this.prisma.category.findUnique({ where: { slug: query.category } });
+      if (!cat) {
+        throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.NOT_FOUND, detail: 'Category not found.' });
+      }
+      const rooms = await this.prisma.room.findMany({
+        where: {
+          type: 'public',
+          status: { in: ['live', 'paused', 'ended'] },
+          OR: [{ categoryId: cat.id }, { creator: { creatorProfile: { categories: { has: cat.slug } } } }],
+        },
+        orderBy: ORDER_BY,
+        take: take + 1,
+        skip: query.cursor ? 1 : 0,
+        cursor: query.cursor ? { id: query.cursor } : undefined,
+        include: ROOM_INCLUDE,
+      });
+      const hasMore = rooms.length > take;
+      const items = rooms.slice(0, take).map((r) => this.serialize(r));
+      return {
+        groups: [
+          {
+            category: this.categoryMeta(cat),
+            items,
+            nextCursor: hasMore ? items[items.length - 1]!.id : null,
+          },
+        ],
+      };
+    }
+
+    const categories = await this.prisma.category.findMany({
+      where: { active: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const groups = await Promise.all(
+      categories.map(async (cat) => {
+        const rooms = await this.prisma.room.findMany({
+          where: {
+            type: 'public',
+            status: { in: ['live', 'paused', 'ended'] },
+            OR: [{ categoryId: cat.id }, { creator: { creatorProfile: { categories: { has: cat.slug } } } }],
+          },
+          orderBy: ORDER_BY,
+          take,
+          include: ROOM_INCLUDE,
+        });
+        const items = rooms.map((r) => this.serialize(r));
+        return {
+          category: this.categoryMeta(cat),
+          items,
+          nextCursor: rooms.length === take ? items[items.length - 1]!.id : null,
+        };
+      }),
+    );
+    return { groups: groups.filter((g) => g.items.length > 0) };
+  }
+
+  private categoryMeta(cat: {
+    id: string;
+    name: string;
+    slug: string;
+    icon: string | null;
+    accentColor: string | null;
+    sortOrder: number;
+  }) {
+    return {
+      id: cat.id,
+      name: cat.name,
+      slug: cat.slug,
+      icon: cat.icon,
+      accentColor: cat.accentColor,
+      sortOrder: cat.sortOrder,
     };
   }
 
@@ -532,11 +617,24 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async create(userId: string, input: CreateStreamInput) {
-    const isCreator = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { role: true },
+    // One-click go-live: if a broadcast already exists, entering it again is a
+    // no-op that returns the live room instead of failing.
+    const existing = await this.prisma.room.findFirst({
+      where: { creatorId: userId, type: 'public', status: { in: ['live', 'paused'] } },
     });
-    if (isCreator?.role !== 'creator') {
+    if (existing) {
+      return this.get(existing.id);
+    }
+
+    const creator = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        displayName: true,
+        creatorProfile: { select: { displayName: true, languages: true } },
+      },
+    });
+    if (creator?.role !== 'creator') {
       throw new AppError({
         status: HttpStatus.FORBIDDEN,
         code: ErrorCode.FORBIDDEN,
@@ -544,36 +642,52 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    // Ensure no existing live room for this creator.
-    const existing = await this.prisma.room.findFirst({
-      where: { creatorId: userId, type: 'public', status: { in: ['live', 'paused'] } },
-    });
-    if (existing) {
-      throw new AppError({
-        status: HttpStatus.CONFLICT,
-        code: ErrorCode.CONFLICT,
-        detail: 'You already have a live stream.',
-      });
-    }
-
     const currentStatus = await this.presence.getStatus(userId);
     if (currentStatus !== 'offline') {
-      throw new AppError({
-        status: HttpStatus.CONFLICT,
-        code: ErrorCode.CONFLICT,
-        detail: `Cannot start a stream while you are in another session (${currentStatus}).`,
-      });
+      // Self-heal: presence can outlive its engagement (crash between DB and
+      // Redis, media-side abort, etc.). Only block go-live when the creator
+      // genuinely still has an active private engagement; otherwise clear the
+      // stale flag instead of dead-clicking the GO LIVE button.
+      const [activeGroup, activeSession] = await Promise.all([
+        this.prisma.room.findFirst({
+          where: {
+            creatorId: userId,
+            type: { in: ['private_group', 'paid_group'] },
+            status: { in: ['live', 'paused'] },
+          },
+          select: { id: true },
+        }),
+        this.prisma.privateSession.findFirst({
+          where: { creatorId: userId, status: 'in_progress' },
+          select: { id: true },
+        }),
+      ]);
+      if (activeGroup || activeSession) {
+        throw new AppError({
+          status: HttpStatus.CONFLICT,
+          code: ErrorCode.CONFLICT,
+          detail: `Cannot start a stream while you are in another session (${currentStatus}).`,
+        });
+      }
+      await this.presence.clearStale(userId);
     }
+
+    // Going live requires no input: the room identity is derived from the
+    // creator's profile, entry is free, and monetization happens in-live via
+    // gifts, paid groups and 1:1 sessions.
+    const profileName = creator.creatorProfile?.displayName || creator.displayName;
+    const title = input.title?.trim() || (profileName ? `${profileName} is live` : 'Live now');
+    const language = input.language ?? creator.creatorProfile?.languages?.[0];
 
     const room = await this.prisma.room.create({
       data: {
         creatorId: userId,
-        title: input.title,
+        title,
         description: input.description,
         categoryId: input.categoryId,
-        language: input.language,
-        type: input.type ?? 'public',
-        priceTokens: input.priceTokens ?? 0,
+        language,
+        type: 'public',
+        priceTokens: 0,
         status: 'live',
         startedAt: new Date(),
       },
@@ -797,9 +911,35 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
     if (locked !== 'OK') return;
     try {
       await this.recoverPausedPublics();
+      await this.recoverPrivateLeaks();
       await this.recoverOfflineCreators();
     } catch {
       // Reconciliation is best-effort; never break the scheduler loop.
+    }
+  }
+
+  /**
+   * Privacy guard: while the creator is inside a private engagement, their
+   * PUBLIC room must never produce media. The normal path pauses producers
+   * best-effort; if that call failed (or a transition was lost mid-flight)
+   * this sweep re-pauses the room and its router until it holds.
+   */
+  private async recoverPrivateLeaks() {
+    const leaking = await this.prisma.room.findMany({
+      where: {
+        type: 'public',
+        status: { in: ['live', 'paused'] },
+        creator: { creatorProfile: { presence: { in: ['private_group', 'one_to_one'] } } },
+      },
+      select: { id: true, status: true },
+      take: 50,
+    });
+    for (const room of leaking) {
+      await this.prisma.room.updateMany({
+        where: { id: room.id, status: 'live' },
+        data: { status: 'paused' },
+      });
+      await this.media.setPaused(room.id, true).catch(() => undefined);
     }
   }
 
@@ -931,9 +1071,9 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       await this.liveMode.exitToPublic(userId, 'private_group');
     } else {
       // Ending the public stream (or a standalone paid room): tear down child
-      // groups and go fully offline.
+      // groups and drop back to the availability-driven base state.
       await this.endActiveChildGroups(id);
-      await this.presence.setStatus(userId, 'offline');
+      await this.presence.revertToBase(userId);
     }
 
     return this.get(id);
@@ -985,7 +1125,9 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const key = idempotencyKey ?? `room_purchase:${id}:${userId}`;
-    const result = await this.ledger.debit(userId, room.priceTokens, {
+    // Double-entry: viewer's entry fee debits while the host earns the same
+    // tokens in one transaction.
+    const result = await this.ledger.transfer(userId, room.creatorId, room.priceTokens, {
       reason: 'group_room',
       refType: 'room',
       refId: id,
@@ -1000,14 +1142,19 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    return { ok: true, purchased: true, balance: result.entry.balanceAfter };
+    return { ok: true, purchased: true, balance: result.debit.balanceAfter };
   }
 
   private async hasPurchased(userId: string, roomId: string): Promise<boolean> {
     const entry = await this.prisma.tokenLedger.findFirst({
       where: { userId, reason: 'group_room', refType: 'room', refId: roomId },
     });
-    return Boolean(entry);
+    if (entry) return true;
+    // Booked seats of scheduled calls grant the room they start.
+    const booking = await this.prisma.callBooking.findFirst({
+      where: { viewerId: userId, status: { in: ['booked', 'joined'] }, call: { roomId } },
+    });
+    return Boolean(booking);
   }
 
   async join(userId: string, id: string) {
@@ -1061,16 +1208,6 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       data: { leftAt: new Date() },
     });
     return { ok: true };
-  }
-
-  async pastLives(creatorId: string) {
-    const rooms = await this.prisma.room.findMany({
-      where: { creatorId, status: 'ended', type: 'public' },
-      orderBy: { endedAt: 'desc' },
-      take: 20,
-      include: ROOM_INCLUDE,
-    });
-    return rooms.map((r) => this.serialize(r));
   }
 
   async participants(id: string) {

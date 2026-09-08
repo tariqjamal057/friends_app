@@ -11,6 +11,7 @@ interface GiftContent {
   giftName?: string;
   iconUrl?: string | null;
   amountTokens?: number;
+  senderName?: string;
 }
 
 function parseGiftContent(content: string): GiftContent | null {
@@ -43,9 +44,11 @@ export function ChatMessage({ message, own }: ChatMessageProps) {
           <span className="fl-row" style={{ gap: 'var(--fl-space-1)', alignItems: 'center' }}>
             <span aria-hidden style={{ fontSize: 'var(--fl-font-lg)' }}>{gift.iconUrl ?? '🎁'}</span>
             <span>
+              {gift.senderName ? <strong>{gift.senderName} </strong> : null}
               sent a <strong>{gift.giftName}</strong>
               {typeof gift.amountTokens === 'number' ? ` · ${gift.amountTokens.toLocaleString()} tokens` : ''}
             </span>
+            <span className="fl-chat-message__tip-tag">TIP</span>
           </span>
         ) : (
           message.content

@@ -1,31 +1,17 @@
-import { useEffect, useRef } from 'react';
-import { io, type Socket } from 'socket.io-client';
-import { tokenStore } from '../api/client';
+import { useRef } from 'react';
+import type { Socket } from 'socket.io-client';
+import { getLiveSocket } from './liveSocket';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? '/';
-
-let sharedSocket: Socket | null = null;
-
-function getSocket(): Socket {
-  if (!sharedSocket) {
-    sharedSocket = io(SOCKET_URL, {
-      auth: { token: tokenStore.getAccess() },
-      transports: ['websocket', 'polling'],
-    });
-  }
-  return sharedSocket;
-}
-
-/** Shared authenticated Socket.io connection for creator-scoped events. */
+/**
+ * Shared authenticated Socket.io connection for creator-scoped events.
+ * Thin alias over the app's single live socket so all studio surfaces
+ * (shell, sessions, notifications, broadcast) share one connection whose
+ * auth payload is resolved fresh on every connect/reconnect.
+ */
 export function useSocket(): Socket {
   const socketRef = useRef<Socket | null>(null);
   if (!socketRef.current) {
-    socketRef.current = getSocket();
+    socketRef.current = getLiveSocket();
   }
-  useEffect(() => {
-    return () => {
-      // Keep the shared socket alive for the app lifetime.
-    };
-  }, []);
   return socketRef.current;
 }

@@ -41,6 +41,7 @@ enum RoomStatus {
 
 enum CreatorStatus {
   offline
+  online
   live
   private_group
   one_to_one
@@ -96,6 +97,7 @@ enum LedgerReason {
   refund
   bonus
   promo
+  payout
 }
 
 enum PaymentOrderStatus {
@@ -191,6 +193,30 @@ enum ScheduledStreamStatus {
   completed
 }
 
+enum CallMode {
+  one_to_one
+  group
+}
+
+enum CallKind {
+  voice
+  video
+}
+
+enum CallStatus {
+  scheduled
+  live
+  completed
+  cancelled
+}
+
+enum CallBookingStatus {
+  booked
+  joined
+  cancelled
+  refunded
+}
+
 model User {
   id             String     @id @default(uuid())
   email          String?    @unique
@@ -241,6 +267,8 @@ model User {
   auditLogs       AuditLog[]
   payouts         Payout[]
   scheduledStreams ScheduledStream[]
+  scheduledCalls  ScheduledCall[]
+  callBookings    CallBooking[]
 
   @@map("users")
 }
@@ -302,13 +330,21 @@ model CreatorProfile {
   languages          String[]           @default([])
   country            String?
   ageGroup           String?
+  age                Int?
+  gender             String?
+  sexuality          String?
+  weightKg           Int?
+  whatsapp           String?
   ethnicity          String?
   bodyType           String?
   hairColor          String?
+  idDocumentUrl      String?
+  idDocumentUploadedAt DateTime?
   privateShows       Boolean            @default(false)
   popular            Boolean            @default(false)
   verificationStatus VerificationStatus @default(unverified)
   presence           CreatorStatus      @default(offline)
+  isAvailable        Boolean            @default(false)
   wordFilters        String[]           @default([])
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
@@ -500,6 +536,34 @@ model TokenLedger {
 
   @@index([userId, createdAt])
   @@map("token_ledger")
+}
+
+/// Daily creator earnings rollup (per reason) — mirror of the creator-side
+/// ledger entries, written in the same transaction, for fast earnings reads.
+model EarningsDaily {
+  id        String       @id @default(uuid())
+  creatorId String
+  day       DateTime     @db.Date
+  reason    LedgerReason
+  tokens    Int          @default(0)
+  updatedAt DateTime     @updatedAt
+
+  @@unique([creatorId, day, reason])
+  @@map("earnings_daily")
+}
+
+/// Daily viewer spend rollup (per reason) — mirror of the user-side debit
+/// entries, written in the same transaction, for fast history reads.
+model SpendDaily {
+  id        String       @id @default(uuid())
+  userId    String
+  day       DateTime     @db.Date
+  reason    LedgerReason
+  tokens    Int          @default(0)
+  updatedAt DateTime     @updatedAt
+
+  @@unique([userId, day, reason])
+  @@map("spend_daily")
 }
 
 model TokenPackage {
@@ -752,8 +816,8 @@ model HelpArticle {
 
 model AuditLog {
   id         String  @id @default(uuid())
-  actorId    String
-  actor      User    @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  actorId    String?
+  actor      User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
   action     String
   entityType String
   entityId   String?
@@ -783,6 +847,7 @@ model Payout {
   creatorId String
   creator   User         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   amountInr Int
+  tokens    Int?
   status    PayoutStatus @default(pending)
   reference String?
   period    String
@@ -809,4 +874,45 @@ model ScheduledStream {
   @@index([creatorId, status])
   @@index([status, scheduledAt])
   @@map("scheduled_streams")
+}
+
+model ScheduledCall {
+  id                String           @id @default(uuid())
+  creatorId         String
+  creator           User             @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  mode              CallMode         @default(one_to_one)
+  kind              CallKind         @default(video)
+  title             String
+  pricePerMinTokens Int              @default(0)
+  entryTokens       Int              @default(0)
+  durationMin       Int              @default(15)
+  maxSeats          Int              @default(1)
+  scheduledAt       DateTime
+  status            CallStatus       @default(scheduled)
+  sessionId         String?
+  roomId            String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  bookings          CallBooking[]
+
+  @@index([creatorId, status])
+  @@index([status, scheduledAt])
+  @@map("scheduled_calls")
+}
+
+model CallBooking {
+  id         String            @id @default(uuid())
+  callId     String
+  call       ScheduledCall     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  viewerId   String
+  viewer     User              @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  status     CallBookingStatus @default(booked)
+  tokensPaid Int               @default(0)
+  chargeSeq  Int               @default(0)
+  createdAt  DateTime          @default(now())
+
+  @@unique([callId, viewerId])
+  @@index([viewerId])
+  @@map("call_bookings")
 }

@@ -72,6 +72,11 @@ class CreatePayoutDto {
   @Min(1)
   amountInr!: number;
 
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  tokens?: number;
+
   @IsString()
   @MinLength(4)
   period!: string;

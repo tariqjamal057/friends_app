@@ -7,6 +7,7 @@ export interface CreatorStatusBadgeProps {
 
 const STATUS_META: Record<CreatorStatus, { label: string; color: string }> = {
   offline: { label: 'Offline', color: 'var(--fl-neutral-400)' },
+  online: { label: 'Online', color: 'var(--fl-success-500, #6cce93)' },
   live: { label: 'Live', color: 'var(--fl-brand-500)' },
   private_group: { label: 'In private group', color: 'var(--fl-accent-500)' },
   one_to_one: { label: 'In 1:1 call', color: 'var(--fl-accent-500)' },

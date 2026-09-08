@@ -1,4 +1,5 @@
 import type { Message } from './chat';
+import type { Room } from './room';
 import type { MessageKind, CreatorStatus, ModerationActionType } from '../enums';
 
 /**
@@ -43,8 +44,8 @@ export interface WsEventMap {
     reason?: string;
   };
 
-  // S→C
-  'stream:started': { roomId: string };
+  // S→C (discovery channel fans these out to every connected client)
+  'stream:started': { roomId: string; room: Room | null };
   'stream:ended': { roomId: string };
   'stream:paused': { roomId: string };
   'stream:resumed': { roomId: string };

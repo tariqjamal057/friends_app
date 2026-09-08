@@ -6,6 +6,7 @@ import { AdminModule } from './admin/admin.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
+import { CallsModule } from './calls/calls.module';
 import { ChatModule } from './chat/chat.module';
 import { EventsModule } from './events/events.module';
 import { GiftsModule } from './gifts/gifts.module';
@@ -27,6 +28,7 @@ import { StudioModule } from './studio/studio.module';
 import { SupportModule } from './support/support.module';
 import { UsersModule } from './users/users.module';
 import { WalletModule } from './wallet/wallet.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   imports: [
@@ -45,6 +47,7 @@ import { WalletModule } from './wallet/wallet.module';
     StreamsModule,
     StudioModule,
     ScheduleModule,
+    CallsModule,
     ChatModule,
     EventsModule,
     AdminModule,
@@ -58,6 +61,7 @@ import { WalletModule } from './wallet/wallet.module';
     ReportsModule,
     HelpModule,
     SupportModule,
+    UploadsModule,
   ],
 })
 export class AppModule {}

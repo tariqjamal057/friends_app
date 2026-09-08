@@ -4,43 +4,33 @@ import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 const CATEGORIES = [
-  { name: 'Friendship', slug: 'friendship', icon: '🤝', accentColor: '#7c3aed', sortOrder: 1 },
-  { name: 'Conversation', slug: 'conversation', icon: '💬', accentColor: '#ec4899', sortOrder: 2 },
-  { name: 'Gaming', slug: 'gaming', icon: '🎮', accentColor: '#22c55e', sortOrder: 3 },
-  { name: 'Music', slug: 'music', icon: '🎵', accentColor: '#f59e0b', sortOrder: 4 },
-  { name: 'Learning', slug: 'learning', icon: '📚', accentColor: '#3b82f6', sortOrder: 5 },
+  { name: 'Girls', slug: 'girls', icon: '👩', accentColor: '#ec4899', sortOrder: 1 },
+  { name: 'Couple', slug: 'couple', icon: '👫', accentColor: '#f43f5e', sortOrder: 2 },
+  { name: 'Gay', slug: 'gay', icon: '🌈', accentColor: '#8b5cf6', sortOrder: 3 },
+  { name: 'Trans', slug: 'trans', icon: '⚧', accentColor: '#06b6d4', sortOrder: 4 },
 ];
 
 const SUBCATEGORIES: Record<string, Array<{ name: string; slug: string }>> = {
-  friendship: [
-    { name: 'Casual hangout', slug: 'casual-hangout' },
-    { name: 'Meet new people', slug: 'meet-new-people' },
-    { name: 'Community events', slug: 'community-events' },
+  girls: [
+    { name: 'Solo', slug: 'solo' },
+    { name: 'Dance', slug: 'dance' },
+    { name: 'Chat & flirt', slug: 'chat-flirt' },
+    { name: 'Cosplay', slug: 'cosplay' },
   ],
-  conversation: [
-    { name: 'Deep talks', slug: 'deep-talks' },
-    { name: 'Q&A / AMA', slug: 'q-and-a' },
-    { name: 'Debate', slug: 'debate' },
-    { name: 'Storytelling', slug: 'storytelling' },
+  couple: [
+    { name: 'Couple cam', slug: 'couple-cam' },
+    { name: 'Duet', slug: 'duet' },
+    { name: 'Party', slug: 'party' },
   ],
-  gaming: [
-    { name: 'Shooter', slug: 'shooter' },
-    { name: 'MOBA', slug: 'moba' },
-    { name: 'Battle royale', slug: 'battle-royale' },
-    { name: 'Cozy games', slug: 'cozy-games' },
-    { name: 'Chess & board', slug: 'chess-board' },
+  gay: [
+    { name: 'Solo', slug: 'gay-solo' },
+    { name: 'Couples', slug: 'gay-couples' },
+    { name: 'Chat', slug: 'gay-chat' },
   ],
-  music: [
-    { name: 'Live singing', slug: 'live-singing' },
-    { name: 'Karaoke', slug: 'karaoke' },
-    { name: 'DJ sets', slug: 'dj-sets' },
-    { name: 'Instrumentals', slug: 'instrumentals' },
-  ],
-  learning: [
-    { name: 'Languages', slug: 'languages' },
-    { name: 'Coding', slug: 'coding' },
-    { name: 'Career advice', slug: 'career-advice' },
-    { name: 'Study together', slug: 'study-together' },
+  trans: [
+    { name: 'Solo', slug: 'trans-solo' },
+    { name: 'Couples', slug: 'trans-couples' },
+    { name: 'Chat', slug: 'trans-chat' },
   ],
 };
 
@@ -156,6 +146,20 @@ async function main() {
     }
   }
 
+  // Remove legacy categories that are no longer part of the catalog. Rooms
+  // pointing at them have their categoryId nulled (SetNull FK action) and their
+  // subcategories are removed with the category.
+  const keepSlugs = new Set(CATEGORIES.map((c) => c.slug));
+  const stale = await prisma.category.findMany({ where: { slug: { notIn: [...keepSlugs] } }, select: { id: true } });
+  if (stale.length > 0) {
+    await prisma.category.deleteMany({ where: { id: { in: stale.map((c) => c.id) } } });
+    // Creator profiles may still tag removed category slugs — retag them to Girls.
+    await prisma.creatorProfile.updateMany({
+      where: { categories: { hasSome: ['friendship', 'conversation', 'gaming', 'music', 'learning'] } },
+      data: { categories: { set: ['girls'] }, subcategories: { set: ['solo'] } },
+    });
+  }
+
   for (const pkg of TOKEN_PACKAGES) {
     await prisma.tokenPackage.upsert({
       where: { id: pkg.name.toLowerCase().replace(/\s+/g, '-') },
@@ -188,11 +192,16 @@ async function main() {
       email: 'creator1@friendlive.dev',
       displayName: 'Luna Streams',
       handle: 'luna',
-      bio: 'Music & late-night chats.',
-      categories: ['music', 'conversation'],
-      subcategories: ['live-singing', 'karaoke', 'deep-talks'],
+      bio: 'Late-night solo shows & chats.',
+      categories: ['girls'],
+      subcategories: ['solo', 'dance'],
       country: 'India',
       ageGroup: '25-34',
+      age: 28,
+      gender: 'female',
+      sexuality: 'bisexual',
+      weightKg: 55,
+      whatsapp: '+919000000001',
       ethnicity: 'South Asian',
       bodyType: 'Slim',
       hairColor: 'Black',
@@ -203,11 +212,16 @@ async function main() {
       email: 'creator2@friendlive.dev',
       displayName: 'PixelPriest',
       handle: 'pixelpriest',
-      bio: 'Gaming every evening.',
-      categories: ['gaming'],
-      subcategories: ['shooter', 'battle-royale'],
+      bio: 'Couple streams every evening.',
+      categories: ['couple'],
+      subcategories: ['couple-cam', 'party'],
       country: 'United States',
       ageGroup: '18-24',
+      age: 23,
+      gender: 'male',
+      sexuality: 'straight',
+      weightKg: 74,
+      whatsapp: '+12125550002',
       ethnicity: 'White',
       bodyType: 'Athletic',
       hairColor: 'Brown',
@@ -218,16 +232,41 @@ async function main() {
       email: 'creator3@friendlive.dev',
       displayName: 'Nova Talks',
       handle: 'nova',
-      bio: 'Deep conversations.',
-      categories: ['conversation'],
-      subcategories: ['deep-talks', 'q-and-a'],
+      bio: 'Solo streams & real conversations.',
+      categories: ['trans'],
+      subcategories: ['trans-solo', 'trans-chat'],
       country: 'Brazil',
       ageGroup: '35-44',
+      age: 31,
+      gender: 'trans',
+      sexuality: 'pansexual',
+      weightKg: 63,
+      whatsapp: '+5511900000003',
       ethnicity: 'Latina',
       bodyType: 'Curvy',
       hairColor: 'Black',
       privateShows: true,
       popular: true,
+    },
+    {
+      email: 'creator4@friendlive.dev',
+      displayName: 'Ryan Blaze',
+      handle: 'ryan',
+      bio: 'Chill solo streams, good music.',
+      categories: ['gay'],
+      subcategories: ['gay-solo', 'gay-chat'],
+      country: 'Germany',
+      ageGroup: '25-34',
+      age: 29,
+      gender: 'male',
+      sexuality: 'gay',
+      weightKg: 78,
+      whatsapp: '+493090000004',
+      ethnicity: 'White',
+      bodyType: 'Muscular',
+      hairColor: 'Blonde',
+      privateShows: true,
+      popular: false,
     },
   ];
 
@@ -251,6 +290,11 @@ async function main() {
         subcategories: c.subcategories,
         country: c.country,
         ageGroup: c.ageGroup,
+        age: c.age,
+        gender: c.gender,
+        sexuality: c.sexuality,
+        weightKg: c.weightKg,
+        whatsapp: c.whatsapp,
         ethnicity: c.ethnicity,
         bodyType: c.bodyType,
         hairColor: c.hairColor,
@@ -266,6 +310,11 @@ async function main() {
         subcategories: c.subcategories,
         country: c.country,
         ageGroup: c.ageGroup,
+        age: c.age,
+        gender: c.gender,
+        sexuality: c.sexuality,
+        weightKg: c.weightKg,
+        whatsapp: c.whatsapp,
         ethnicity: c.ethnicity,
         bodyType: c.bodyType,
         hairColor: c.hairColor,
@@ -452,7 +501,7 @@ async function main() {
 
   // eslint-disable-next-line no-console
   console.log(
-    `Seeded ${CATEGORIES.length} categories, ${TOKEN_PACKAGES.length} token packages, ${GIFT_CATALOG.length} gifts, admin ${admin.email}, and 3 demo creators.`,
+    `Seeded ${CATEGORIES.length} categories, ${TOKEN_PACKAGES.length} token packages, ${GIFT_CATALOG.length} gifts, admin ${admin.email}, and ${demoCreators.length} demo creators.`,
   );
 }
 

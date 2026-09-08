@@ -84,9 +84,9 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
       deviceRef.current = null;
     }
 
-    async function setup() {
+    async function setup(quiet = false) {
+      if (!quiet) dispatch({ type: 'phase', phase: 'connecting' });
       teardownGeneration();
-      const gen = genRef.current;
       // A fresh Device per connection generation — mediasoup throws if a
       // loaded device is `load()`ed again after a reconnect.
       const device = new Device();
@@ -109,7 +109,7 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
         const pending = pendingProducersRef.current;
         pendingProducersRef.current = [];
         for (const producerId of pending) {
-          void consumeProducer(socket, device, videoRef, roomId, producerId, gen, disposedRef);
+          void consumeProducer(socket, device, videoRef, roomId, producerId, genRef.current, disposedRef);
         }
       } catch (e) {
         console.error('live room setup failed', e);
@@ -121,22 +121,37 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
     // Bounded auto-retry so transient failures (API restart, media blip)
     // self-heal without a page refresh.
     let attempts = 0;
-    function runSetup() {
+    function runSetup(opts: { quiet?: boolean } = {}) {
       if (disposed) return;
       attempts += 1;
-      void setup().catch(() => {
-        if (!disposed && attempts < 5) setTimeout(runSetup, Math.min(8000, 1000 * attempts));
+      void setup(opts.quiet ?? false).catch(() => {
+        if (!disposed && attempts < 5) setTimeout(() => runSetup(opts), Math.min(8000, 1000 * attempts));
       });
     }
 
     const onConnect = () => {
       attempts = 0;
-      void setup().catch(() => undefined);
+      runSetup();
     };
     const onDisconnect = () => dispatch({ type: 'phase', phase: 'reconnecting' });
-    const onEnded = () => dispatch({ type: 'phase', phase: 'ended' });
-    const onPaused = () => dispatch({ type: 'phase', phase: 'paused' });
-    const onResumed = () => dispatch({ type: 'phase', phase: 'live' });
+    const onEnded = () => {
+      // Ended room: stop pulling media immediately; the shell shows the
+      // ended state until the viewer navigates away.
+      teardownGeneration();
+      dispatch({ type: 'phase', phase: 'ended' });
+    };
+    const onPaused = () => {
+      // Creator paused (or entered a private mode): media stops flowing —
+      // tear the pipeline down so nothing decodes and no frames linger.
+      teardownGeneration();
+      dispatch({ type: 'phase', phase: 'paused' });
+    };
+    const onResumed = () => {
+      dispatch({ type: 'phase', phase: 'live' });
+      // Producers may have been re-announced while our pipeline was torn
+      // down; rebuild it quietly (the join replay re-lists producers).
+      runSetup({ quiet: true });
+    };
     const onError = () => dispatch({ type: 'phase', phase: 'reconnecting' });
     const onViewerCount = ({ count }: { count: number }) => dispatch({ type: 'viewerCount', count });
     const onMessage = ({ message }: { message: Message }) => dispatch({ type: 'message', message });
@@ -150,7 +165,13 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
       void consumeProducer(socket, d, videoRef, roomId, producerId, genRef.current, disposedRef);
     };
     // One canonical signal for the creator's mode; legacy aliases map onto it.
-    const onCreatorMode = ({ status }: { status: CreatorStatus }) => dispatch({ type: 'creatorMode', status });
+    // A private engagement means zero media for this room: drop the pipeline
+    // (not just pause it) so nothing decodes — the room shows status only.
+    // Returning to 'live' arrives with stream:resumed + producer re-fanout.
+    const onCreatorMode = ({ status }: { status: CreatorStatus }) => {
+      if (status !== 'live') teardownGeneration();
+      dispatch({ type: 'creatorMode', status });
+    };
     const onCreatorInCall = () => dispatch({ type: 'creatorMode', status: 'one_to_one' });
     const onCreatorCallEnded = () => dispatch({ type: 'creatorMode', status: 'live' });
     const onGroupAnnounced = (p: { groupId: string; priceTokens: number; scheduledForAt: string | null }) => {

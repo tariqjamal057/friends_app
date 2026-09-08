@@ -88,7 +88,9 @@ export class LiveModeService {
       return publicRoom.id;
     }
 
-    await this.presence.setStatus(creatorId, 'live', null);
+    // No public stream to resume: drop back to the availability-driven base
+    // state instead of a phantom 'live' with no room behind it.
+    await this.presence.revertToBase(creatorId);
     return null;
   }
 }

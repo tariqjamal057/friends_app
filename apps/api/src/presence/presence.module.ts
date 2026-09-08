@@ -9,6 +9,9 @@ const PRESENCE_KEY = (userId: string) => `presence:${userId}`;
 const PRESENCE_TTL_SECONDS = 90;
 const SWEEP_INTERVAL_MS = 30_000;
 
+/** Activity states set by the backend when the creator is engaged. */
+const ACTIVITY_STATUSES: CreatorStatus[] = ['live', 'private_group', 'one_to_one'];
+
 export interface PresencePayload {
   userId: string;
   status: CreatorStatus;
@@ -44,15 +47,56 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
       where: { userId },
       data: { presence: status },
     });
-    await this.redis.client.set(PRESENCE_KEY(userId), status, 'EX', PRESENCE_TTL_SECONDS);
+    await this.cacheStatus(userId, status);
     this.events.emit(InternalEvent.CreatorStatusChanged, { userId, status, roomId } satisfies PresencePayload);
+  }
+
+  /**
+   * Creator-controlled availability ("Online" in the studio without
+   * broadcasting). Only applies to base states — an active broadcast or
+   * private engagement keeps its activity status.
+   */
+  async setAvailability(userId: string, isAvailable: boolean) {
+    await this.prisma.creatorProfile.updateMany({
+      where: { userId },
+      data: { isAvailable },
+    });
+    const current = await this.getStatus(userId);
+    if (ACTIVITY_STATUSES.includes(current)) return;
+    await this.setStatus(userId, isAvailable ? 'online' : 'offline');
+  }
+
+  /**
+   * Return to the availability-driven base state after an engagement ends
+   * (stream ended, session finished, crash sweep). Online creators stay
+   * visible; everyone else drops to offline.
+   */
+  async revertToBase(userId: string) {
+    const profile = await this.prisma.creatorProfile.findUnique({
+      where: { userId },
+      select: { isAvailable: true },
+    });
+    await this.setStatus(userId, profile?.isAvailable ? 'online' : 'offline');
   }
 
   /** Refresh the Redis heartbeat TTL without changing the current mode. */
   async heartbeat(userId: string) {
     const current = await this.getStatus(userId);
-    if (current === 'offline') return;
-    await this.redis.client.set(PRESENCE_KEY(userId), current, 'EX', PRESENCE_TTL_SECONDS);
+    if (current === 'offline') {
+      // Studio just opened: re-assert persisted availability so an
+      // "Online" creator becomes visible again without a manual toggle.
+      const profile = await this.prisma.creatorProfile.findUnique({
+        where: { userId },
+        select: { isAvailable: true },
+      });
+      if (profile?.isAvailable) {
+        await this.setStatus(userId, 'online');
+        return;
+      }
+      await this.cacheStatus(userId, 'offline');
+      return;
+    }
+    await this.cacheStatus(userId, current);
   }
 
   async getStatus(userId: string): Promise<CreatorStatus> {
@@ -64,6 +108,23 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
       select: { presence: true },
     });
     return profile?.presence ?? 'offline';
+  }
+
+  /**
+   * Drop a presence flag that outlived its engagement (crash between the DB
+   * write and Redis, media-side abort, ...). Clears the cache first so a
+   * racing heartbeat cannot resurrect the stale value, then resets the DB.
+   */
+  async clearStale(userId: string) {
+    await this.redis.client.del(PRESENCE_KEY(userId));
+    await this.prisma.creatorProfile.updateMany({
+      where: { userId },
+      data: { presence: 'offline' },
+    });
+  }
+
+  private async cacheStatus(userId: string, status: CreatorStatus) {
+    await this.redis.client.set(PRESENCE_KEY(userId), status, 'EX', PRESENCE_TTL_SECONDS);
   }
 
   /**

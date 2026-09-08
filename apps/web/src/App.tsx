@@ -28,7 +28,6 @@ import { MembershipsListPage } from './pages/memberships/MembershipsListPage';
 import { MembershipDetailPage } from './pages/memberships/MembershipDetailPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { FollowersPage, FollowingPageForUser } from './pages/ConnectionsPage';
-import { PastLivesPage } from './pages/PastLivesPage';
 import { RecommendedPage } from './pages/discovery/RecommendedPage';
 import { SecurityPage } from './pages/security/SecurityPage';
 import { DevicesPage } from './pages/security/DevicesPage';
@@ -54,7 +53,6 @@ export function App() {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/live-directory" element={<LiveDirectoryPage />} />
         <Route path="/creator/:handle" element={<CreatorProfilePage />} />
-        <Route path="/creator/:handle/content" element={<PastLivesPage />} />
         <Route path="/following" element={<FollowingPage />} />
         <Route path="/recommended" element={<RecommendedPage />} />
 

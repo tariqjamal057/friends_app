@@ -122,22 +122,7 @@ export function ProfileSettingsPage() {
   if (!loaded) return <Skeleton height={320} />;
 
   return (
-    <div className="studio-page studio-settings-page">
-      <div className="studio-page-heading studio-page-heading--compact">
-        <div>
-          <p className="studio-kicker">Your public presence</p>
-          <h1>My details</h1>
-          <p className="studio-page-heading__sub">Shape how viewers discover and remember you.</p>
-        </div>
-        <button type="button" className="studio-outline-button">Preview profile ↗</button>
-      </div>
-      <div className="studio-tabs" role="tablist" aria-label="Profile sections">
-        <button type="button" className="is-active" role="tab" aria-selected="true">My details</button>
-        <button type="button" role="tab" aria-selected="false">My show controls</button>
-        <button type="button" role="tab" aria-selected="false">Feed</button>
-        <button type="button" role="tab" aria-selected="false">Extensions</button>
-        <button type="button" role="tab" aria-selected="false">Referral program</button>
-      </div>
+    <div className="studio-settings-page">
       <div className="studio-settings-grid">
       <form onSubmit={onSubmit} className="studio-settings-form">
         {error ? <p className="fl-error" role="alert">{error}</p> : null}

@@ -34,6 +34,13 @@ export class TwoFactorRequiredError extends Error {
   }
 }
 
+/** Raised when login requires the emailed OTP step (every login). */
+export class LoginOtpRequiredError extends Error {
+  constructor() {
+    super('login-otp-required');
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SelfProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await authApi.login({ identifier, password });
     if ('twoFactorRequired' in res) {
       throw new TwoFactorRequiredError(res.challengeToken);
+    }
+    if ('requiresOtp' in res) {
+      throw new LoginOtpRequiredError();
     }
     setUser(res.user as SelfProfile);
   }, []);

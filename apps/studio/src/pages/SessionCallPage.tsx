@@ -34,7 +34,7 @@ export function SessionCallPage() {
   useEffect(() => {
     const onEnded = () => {
       setEnding(true);
-      navigate(`/live/${roomId}`, { replace: true });
+      navigate(roomId ? `/live/${roomId}` : '/', { replace: true });
     };
     const onLowBalance = () => setOutOfCredit(true);
     const onTick = (p: { sessionId: string; tokens: number; balance: number }) => {
@@ -57,7 +57,7 @@ export function SessionCallPage() {
     setEnding(true);
     try {
       await studioApi.endSession(sessionId!);
-      navigate(`/live/${roomId}`);
+      navigate(roomId ? `/live/${roomId}` : '/');
     } finally {
       setEnding(false);
     }
@@ -71,7 +71,7 @@ export function SessionCallPage() {
       <ErrorState
         message={`This session is ${session.status}.`}
         retryLabel="Back to stream"
-        onRetry={() => navigate(`/live/${roomId}`)}
+        onRetry={() => navigate(roomId ? `/live/${roomId}` : '/')}
       />
     );
   }

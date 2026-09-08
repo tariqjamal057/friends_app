@@ -31,7 +31,8 @@ export interface RequestOptions {
 }
 
 export class ApiClient {
-  private readonly baseUrl: string;
+  /** Public so apps can resolve API-served assets (e.g. /uploads/...). */
+  readonly baseUrl: string;
   private readonly getAccessToken: () => string | null;
   private readonly onUnauthorized?: () => void;
 

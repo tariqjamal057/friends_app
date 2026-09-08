@@ -16,6 +16,7 @@ import type {
 import { PrismaService } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.module';
 import { MediaService } from '../media/media.service';
+import { LedgerService } from '../wallet/ledger.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
@@ -34,6 +35,7 @@ export class AdminService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly events: EventEmitter2,
+    private readonly ledger: LedgerService,
   ) {}
 
   // --- Users ---
@@ -179,6 +181,8 @@ export class AdminService {
         avatarUrl: p.avatarUrl ?? p.user.avatarUrl,
         verificationStatus: p.verificationStatus,
         categories: p.categories,
+        idDocumentUrl: p.idDocumentUrl,
+        idDocumentUploadedAt: p.idDocumentUploadedAt?.toISOString() ?? null,
         followerCount: await this.prisma.follow.count({ where: { creatorId: p.userId } }),
         appliedAt: p.updatedAt.toISOString(),
       })),
@@ -421,6 +425,7 @@ export class AdminService {
       creatorName: p.creator.displayName,
       creatorHandle: p.creator.creatorProfile?.handle ?? null,
       amountInr: p.amountInr,
+      tokens: p.tokens,
       status: p.status as PayoutStatus,
       reference: p.reference,
       period: p.period,
@@ -430,11 +435,12 @@ export class AdminService {
     }));
   }
 
-  async createPayout(actorId: string, input: { creatorId: string; amountInr: number; period: string; notes?: string }, ip?: string) {
+  async createPayout(actorId: string, input: { creatorId: string; amountInr: number; tokens?: number; period: string; notes?: string }, ip?: string) {
     const payout = await this.prisma.payout.create({
       data: {
         creatorId: input.creatorId,
         amountInr: input.amountInr,
+        tokens: input.tokens,
         period: input.period,
         notes: input.notes,
       },
@@ -458,6 +464,26 @@ export class AdminService {
       data: { status: input.status, reference: input.reference, notes: input.notes },
     });
     await this.audit.log({ actorId, action: 'admin.update_payout', entityType: 'payout', entityId: id, meta: input, ip });
+    if (input.status !== existing.status && input.status === 'paid' && existing.tokens && existing.tokens > 0) {
+      // Settled payouts deduct the earned tokens from the creator's ledger
+      // (idempotent via the payout ref) so the trail stays closed:
+      // spend → earn → payout, every hop on the ledger.
+      await this.ledger
+        .debit(existing.creatorId, existing.tokens, {
+          reason: 'payout',
+          refType: 'payout',
+          refId: id,
+          idempotencyKey: `payout:${id}`,
+        })
+        .catch((e) =>
+          this.audit.log({
+            action: 'admin.payout_debit_failed',
+            entityType: 'payout',
+            entityId: id,
+            meta: { tokens: existing.tokens, error: (e as Error).message },
+          }),
+        );
+    }
     if (input.status !== existing.status) {
       await this.notifications.notify(existing.creatorId, {
         type: 'transaction',
@@ -643,7 +669,7 @@ export class AdminService {
       items: items.map((a) => ({
         id: a.id,
         actorId: a.actorId,
-        actorName: a.actor.displayName ?? a.actor.email,
+        actorName: a.actor?.displayName ?? a.actor?.email ?? null,
         action: a.action,
         entityType: a.entityType,
         entityId: a.entityId,

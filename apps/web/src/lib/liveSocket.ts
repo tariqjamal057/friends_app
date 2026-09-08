@@ -9,7 +9,7 @@ export interface RoomSnapshot {
   viewerCount: number;
 }
 
-type CreatorStatusLike = 'offline' | 'live' | 'private_group' | 'one_to_one';
+type CreatorStatusLike = 'offline' | 'online' | 'live' | 'private_group' | 'one_to_one';
 
 let shared: Socket | null = null;
 

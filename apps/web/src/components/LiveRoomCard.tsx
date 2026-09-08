@@ -1,19 +1,46 @@
+import { useEffect, useMemo } from 'react';
 import { StreamCard } from '@friend-live/ui';
 import type { Room } from '@friend-live/contracts';
 import { useAuth } from '../auth/AuthContext';
 import { useLivePreview } from '../lib/useLivePreview';
+import { usePresence } from '../lib/presence';
 
-export function LiveRoomCard({ room, onClick }: { room: Room; onClick?: () => void }) {
+const STATUS_LABEL: Record<string, string> = {
+  private_group: 'In private group',
+  one_to_one: 'In a private call',
+};
+
+export function LiveRoomCard({
+  room,
+  onClick,
+  compact = false,
+}: {
+  room: Room;
+  onClick?: () => void;
+  compact?: boolean;
+}) {
   const { user } = useAuth();
+  const { subscribe, statusOf } = usePresence();
+  const creatorId = room.creatorId;
+
+  // Track the creator's mode so the tile reacts to go-private/go-live live.
+  useEffect(() => {
+    if (creatorId) subscribe([creatorId]);
+  }, [creatorId, subscribe]);
+
+  const liveStatus = statusOf(creatorId);
   const isLive = room.status === 'live';
-  const { videoRef } = useLivePreview(isLive && user ? room.id : null);
+  const mediaAllowed = isLive && liveStatus === 'live';
+  const { videoRef } = useLivePreview(mediaAllowed && user ? room.id : null);
+  const busyLabel = useMemo(() => STATUS_LABEL[liveStatus] ?? null, [liveStatus]);
 
   return (
     <StreamCard
       room={room}
+      compact={compact}
       onClick={onClick}
       media={
-        isLive && user ? (
+        mediaAllowed && user ? (
           <video
             ref={videoRef}
             autoPlay
@@ -23,6 +50,7 @@ export function LiveRoomCard({ room, onClick }: { room: Room; onClick?: () => vo
           />
         ) : undefined
       }
+      overlay={!mediaAllowed && busyLabel ? busyLabel : undefined}
     />
   );
 }

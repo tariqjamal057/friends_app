@@ -17,9 +17,12 @@ import type { AuthUser } from '../auth/auth.types';
 import type { RoomType } from '@friend-live/contracts';
 
 class CreateStreamDto {
+  // One-click go-live: every field is optional; the server fills sensible
+  // defaults from the creator's profile so no form is required.
+  @IsOptional()
   @IsString()
   @MaxLength(120)
-  title: string;
+  title?: string;
 
   @IsOptional()
   @IsString()
@@ -95,6 +98,19 @@ export class StreamsController {
       hairColor: hairColor || undefined,
       privateShows: privateShows === 'true' || privateShows === '1' ? true : privateShows === 'false' || privateShows === '0' ? false : undefined,
       popular: popular === 'true' || popular === '1' ? true : popular === 'false' || popular === '0' ? false : undefined,
+    });
+  }
+
+  @Get('category-feed')
+  categoryFeed(
+    @Query('category') category?: string,
+    @Query('cursor') cursor?: string,
+    @Query('take') take?: string,
+  ) {
+    return this.streams.categoryFeed({
+      category: category || undefined,
+      cursor: cursor || undefined,
+      take: take ? Number(take) : undefined,
     });
   }
 
@@ -221,10 +237,5 @@ export class StreamsController {
   @Get('streams/:id/participants')
   participants(@Param('id') id: string) {
     return this.streams.participants(id);
-  }
-
-  @Get('creators/:id/lives')
-  pastLives(@Param('id') creatorId: string) {
-    return this.streams.pastLives(creatorId);
   }
 }

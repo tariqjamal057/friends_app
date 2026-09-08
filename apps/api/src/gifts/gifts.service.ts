@@ -42,8 +42,21 @@ export class GiftsService {
       });
     }
 
+    // Creator's tips setting gates every send, so flipping it while live
+    // takes effect immediately without touching running rooms.
+    const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: room.creatorId } });
+    if (rates?.giftsEnabled === false) {
+      throw new AppError({
+        status: HttpStatus.FORBIDDEN,
+        code: ErrorCode.TIPS_DISABLED,
+        detail: 'This creator has disabled tips.',
+      });
+    }
+
     const key = `gift:${idempotencyKey}`;
-    const result = await this.ledger.debit(senderId, gift.tokenPrice, {
+    // Double-entry: the sender's debit and the creator's credit land in one
+    // transaction, so tips are fully traceable on both sides of the ledger.
+    const result = await this.ledger.transfer(senderId, room.creatorId, gift.tokenPrice, {
       reason: 'gift',
       refType: 'gift',
       refId: giftId,
@@ -78,6 +91,7 @@ export class GiftsService {
         giftName: gift.name,
         iconUrl: gift.iconUrl,
         amountTokens: gift.tokenPrice,
+        senderName: sender?.displayName ?? 'someone',
       };
 
       // Public-room tips become chat lines so late joiners and reconnecting
@@ -112,7 +126,6 @@ export class GiftsService {
         senderId,
         recipientId: room.creatorId,
         ...giftInfo,
-        senderName: sender?.displayName ?? 'someone',
       });
     } catch (err) {
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) {
@@ -120,6 +133,6 @@ export class GiftsService {
       }
     }
 
-    return { ok: true, balance: result.entry.balanceAfter };
+    return { ok: true, balance: result.debit.balanceAfter };
   }
 }

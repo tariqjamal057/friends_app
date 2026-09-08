@@ -5,9 +5,10 @@ import { ChatModule } from '../chat/chat.module';
 import { GiftsModule } from '../gifts/gifts.module';
 import { MediaModule } from '../media/media.module';
 import { ReportsModule } from '../reports/reports.module';
+import { StreamsModule } from '../streams/streams.module';
 
 @Module({
-  imports: [AuthModule, ChatModule, MediaModule, GiftsModule, ReportsModule],
+  imports: [AuthModule, ChatModule, MediaModule, GiftsModule, ReportsModule, StreamsModule],
   providers: [EventsGateway],
   exports: [EventsGateway],
 })

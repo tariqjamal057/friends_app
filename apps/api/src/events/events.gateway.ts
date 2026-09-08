@@ -17,6 +17,7 @@ import { GiftsService } from '../gifts/gifts.service';
 import { PrismaService } from '../prisma/prisma.module';
 import { PresenceService } from '../presence/presence.module';
 import { ReportsService } from '../reports/reports.service';
+import { StreamsService } from '../streams/streams.service';
 import { InternalEvent } from '../common/events';
 import type { JwtPayload } from '../auth/auth.types';
 
@@ -42,6 +43,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly prisma: PrismaService,
     private readonly presence: PresenceService,
     private readonly reports: ReportsService,
+    private readonly streams: StreamsService,
   ) {}
 
   async handleConnection(client: AuthedSocket) {
@@ -52,6 +54,9 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.data.userId = payload.sub;
       client.data.role = payload.role;
       client.join(`user:${payload.sub}`);
+      // Discovery channel: every client hears stream:started/ended so live
+      // grids update without a refetch.
+      client.join('discovery');
     } catch {
       client.disconnect(true);
     }
@@ -79,7 +84,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.media.listProducers(roomId).catch(() => [] as { producerId: string; kind: string }[]),
       this.prisma.room.findUnique({
         where: { id: roomId },
-        select: { status: true, creatorId: true },
+        select: { status: true, creatorId: true, type: true },
       }),
     ]);
     const creatorStatus = room?.creatorId ? await this.presence.getStatus(room.creatorId) : null;
@@ -98,9 +103,19 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // no conversation for this room — ignore
     }
 
-    // Replay existing producers so viewers joining mid-stream can consume.
-    for (const p of producers) {
-      client.emit('rtc:newProducer', { roomId, producerId: p.producerId, kind: p.kind });
+    // Replay existing producers so viewers joining mid-stream can consume —
+    // except in the creator's PUBLIC room while they are inside a private
+    // engagement: the joiner is not entitled to any media (status only).
+    // Group rooms and 1:1 session media rooms are access-gated upstream
+    // (purchase / participant) and replay normally.
+    const publicWhilePrivate =
+      Boolean(room) &&
+      room!.type === 'public' &&
+      (creatorStatus === 'private_group' || creatorStatus === 'one_to_one');
+    if (!publicWhilePrivate || (this.isStaffOrCreator(client.data.userId, client.data.role, room!.creatorId))) {
+      for (const p of producers) {
+        client.emit('rtc:newProducer', { roomId, producerId: p.producerId, kind: p.kind });
+      }
     }
 
     this.server.to(`room:${roomId}`).emit('stream:viewer-count', { roomId, count: viewerCount });
@@ -113,7 +128,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       },
     };
   }
-
   @SubscribeMessage('stream:leave')
   async onLeave(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { roomId: string }) {
     const { roomId } = body;
@@ -341,6 +355,22 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     },
   ) {
     if (!(await this.canAccessRoom(client.data.userId, body.roomId))) return this.err('unauthorized');
+    // Privacy gate: in the creator's PUBLIC room, no media flows while the
+    // creator is inside a private engagement — non-staff consumers get
+    // rejected so private content can never be pulled, even by hand.
+    const room = await this.prisma.room.findUnique({
+      where: { id: body.roomId },
+      select: { type: true, creatorId: true },
+    });
+    if (room?.type === 'public') {
+      const creatorStatus = await this.presence.getStatus(room.creatorId);
+      if (
+        (creatorStatus === 'private_group' || creatorStatus === 'one_to_one') &&
+        !(this.isStaffOrCreator(client.data.userId, client.data.role, room.creatorId))
+      ) {
+        return this.err('creator_busy');
+      }
+    }
     try {
       const consumer = await this.media.consume(
         body.roomId,
@@ -384,19 +414,34 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       data: { status: paused ? 'paused' : 'live' },
     });
     this.server.to(`room:${roomId}`).emit(paused ? 'stream:paused' : 'stream:resumed', { roomId });
+    if (!paused) {
+      // Viewers may have torn their consumers down while paused; re-announce
+      // the producers so video rebuilds without a refresh.
+      await this.fanoutProducers(roomId);
+    }
     return { ok: true };
   }
 
   // --- Internal event fan-out ---
 
   @OnEvent(InternalEvent.StreamStarted)
-  onStreamStarted(payload: { roomId: string }) {
-    this.server.to(`room:${payload.roomId}`).emit('stream:started', { roomId: payload.roomId });
+  async onStreamStarted(payload: { roomId: string }) {
+    // The room itself (anyone already joined) + the discovery channel so
+    // live grids everywhere prepend the card without a refetch.
+    let room = null;
+    try {
+      room = await this.streams.get(payload.roomId);
+    } catch {
+      room = null;
+    }
+    this.server.to(`room:${payload.roomId}`).emit('stream:started', { roomId: payload.roomId, room });
+    this.server.to('discovery').emit('stream:started', { roomId: payload.roomId, room });
   }
 
   @OnEvent(InternalEvent.StreamEnded)
   onStreamEnded(payload: { roomId: string }) {
     this.server.to(`room:${payload.roomId}`).emit('stream:ended', { roomId: payload.roomId });
+    this.server.to('discovery').emit('stream:ended', { roomId: payload.roomId });
   }
 
   @OnEvent(InternalEvent.CreatorStatusChanged)
@@ -415,9 +460,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.server.to(`room:${room.id}`).emit('creator:mode', { roomId: room.id, status: payload.status });
       if (payload.status === 'live') {
         this.server.to(`room:${room.id}`).emit('stream:resumed', { roomId: room.id });
+        // Clients tore their consumers down while the creator was private;
+        // re-announce the producers so video rebuilds without a refresh.
+        await this.fanoutProducers(room.id);
       } else {
         this.server.to(`room:${room.id}`).emit('stream:paused', { roomId: room.id });
       }
+    }
+  }
+
+  /** Re-announce every active producer of a room to its members. */
+  private async fanoutProducers(roomId: string) {
+    const producers = await this.media.listProducers(roomId).catch(() => [] as { producerId: string; kind: string }[]);
+    for (const p of producers) {
+      this.server.to(`room:${roomId}`).emit('rtc:newProducer', { roomId, producerId: p.producerId, kind: p.kind });
     }
   }
 
@@ -601,6 +657,13 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return Boolean(client.data.userId) && Boolean(roomId);
   }
 
+  /** Room creator or staff (admin/moderator) — exempt from media gates. */
+  private isStaffOrCreator(userId: string, role: string | undefined, creatorId: string): boolean {
+    if (!userId) return false;
+    if (userId === creatorId) return true;
+    return role === 'admin' || role === 'moderator';
+  }
+
   private async canAccessRoom(userId: string, roomId: string): Promise<boolean> {
     if (!userId || !roomId) return false;
     // Banned/suspended users are locked out of rooms (Redis-first check).
@@ -615,7 +678,12 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const entry = await this.prisma.tokenLedger.findFirst({
         where: { userId, reason: 'group_room', refType: 'room', refId: roomId },
       });
-      return Boolean(entry);
+      if (entry) return true;
+      // Booked seats of scheduled calls grant the room they start.
+      const booking = await this.prisma.callBooking.findFirst({
+        where: { viewerId: userId, status: { in: ['booked', 'joined'] }, call: { roomId } },
+      });
+      return Boolean(booking);
     }
     const session = await this.prisma.privateSession.findUnique({
       where: { id: roomId },

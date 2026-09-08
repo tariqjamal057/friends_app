@@ -32,8 +32,16 @@ import type {
   SupportTicketDetailDto,
   SupportTicketDto,
   SupportMessageDto,
+  ScheduledCall,
 } from '@friend-live/contracts';
 import { api } from './client';
+
+export const callsApi = {
+  forCreator: (creatorId: string) => api.get<ScheduledCall[]>(`/calls/creator/${creatorId}`),
+  book: (callId: string) => api.post<{ id: string; status: string }>(`/calls/${callId}/book`),
+  unbook: (callId: string) => api.post<{ ok: boolean }>(`/calls/${callId}/unbook`),
+  join: (callId: string) => api.post<{ mode: string; kind: string; sessionId: string | null; roomId: string | null }>(`/calls/${callId}/join`),
+};
 
 export const usersApi = {
   me: () => api.get<PublicUser>('/users/me'),
@@ -93,6 +101,25 @@ export const discoverApi = {
     api.get<SearchResult[]>('/search', { q, type }),
 };
 
+export interface CategoryGroup {
+  category: {
+    id: string;
+    name: string;
+    slug: string;
+    icon?: string | null;
+    accentColor?: string | null;
+    sortOrder?: number;
+  };
+  items: Room[];
+  nextCursor: string | null;
+}
+
+export const categoryFeedApi = {
+  all: (take?: number) => api.get<{ groups: CategoryGroup[] }>('/category-feed', take ? { take } : undefined),
+  page: (category: string, cursor?: string, take?: number) =>
+    api.get<{ groups: CategoryGroup[] }>('/category-feed', { category, ...(cursor ? { cursor } : {}), ...(take ? { take } : {}) }),
+};
+
 export const streamsApi = {
   live: () => api.get<Room[]>('/streams/live'),
   get: (id: string) => api.get<Room>(`/streams/${id}`),
@@ -100,7 +127,6 @@ export const streamsApi = {
   leave: (id: string) => api.post(`/streams/${id}/leave`),
   purchase: (id: string) => api.post<{ ok: boolean; purchased: boolean; balance: number }>(`/streams/${id}/purchase`),
   participants: (id: string) => api.get<RoomParticipant[]>(`/streams/${id}/participants`),
-  pastLives: (creatorId: string) => api.get<Room[]>(`/creators/${creatorId}/lives`),
   groups: (id: string) => api.get<Room[]>(`/streams/${id}/groups`),
 };
 

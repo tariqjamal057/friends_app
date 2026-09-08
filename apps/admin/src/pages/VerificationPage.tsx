@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Avatar, Badge, Button, ConfirmationDialog, EmptyState, ErrorState, PageHeader, Skeleton, useToast } from '@friend-live/ui';
 import type { VerificationRequestRow } from '@friend-live/contracts';
 import { adminApi } from '../api/resources';
+import { apiFileUrl } from '../api/client';
 import { useApi } from '../lib/useApi';
 
 export function VerificationPage() {
@@ -51,6 +52,28 @@ export function VerificationPage() {
                     {row.categories.join(', ') || 'no categories'} · {row.followerCount} followers · applied{' '}
                     {new Date(row.appliedAt ?? Date.now()).toLocaleDateString()}
                   </p>
+                  {row.idDocumentUrl ? (
+                    <p style={{ margin: '6px 0 0', fontSize: 'var(--fl-font-xs)' }}>
+                      Govt ID:{' '}
+                      {row.idDocumentUrl.match(/\.(jpe?g|png|webp)$/i) ? (
+                        <a href={apiFileUrl(row.idDocumentUrl)} target="_blank" rel="noreferrer">
+                          <img
+                            src={apiFileUrl(row.idDocumentUrl)}
+                            alt="Government ID document"
+                            style={{ display: 'block', maxWidth: 180, maxHeight: 120, borderRadius: 8, marginTop: 4, border: '1px solid var(--fl-border)' }}
+                          />
+                        </a>
+                      ) : (
+                        <a href={apiFileUrl(row.idDocumentUrl)} target="_blank" rel="noreferrer">
+                          Open document ↗
+                        </a>
+                      )}
+                    </p>
+                  ) : (
+                    <p className="fl-muted" style={{ margin: '6px 0 0', fontSize: 'var(--fl-font-xs)' }}>
+                      No ID document uploaded.
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="fl-row fl-row--end">

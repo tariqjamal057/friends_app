@@ -42,7 +42,7 @@ export function RatesPage() {
   const voice = form.voiceRatePerMinTokens ?? data.voiceRatePerMinTokens;
   const video = form.videoRatePerMinTokens ?? data.videoRatePerMinTokens;
   const group = form.groupRoomPriceTokens ?? data.groupRoomPriceTokens;
-  const giftsEnabled = form.giftsEnabled ?? data.giftsEnabled;
+  const tipsEnabled = form.giftsEnabled ?? data.giftsEnabled;
   const leadMinutes = form.scheduleLeadMinutes ?? data.scheduleLeadMinutes;
 
   return (
@@ -53,9 +53,16 @@ export function RatesPage() {
         <CurrencyInput label="Private video (tokens / minute)" currency="tokens" value={video} min={0} onChange={(v) => set('videoRatePerMinTokens', v)} />
         <CurrencyInput label="Group room price (tokens, one-time)" currency="tokens" value={group} min={0} onChange={(v) => set('groupRoomPriceTokens', v)} />
         <Stepper label="Group schedule lead (minutes)" value={leadMinutes} min={1} max={15} onChange={(v) => set('scheduleLeadMinutes', v)} />
-        <div className="fl-toolbar">
-          <span className="fl-label">Enable gifts</span>
-          <Toggle checked={giftsEnabled} onChange={(v) => set('giftsEnabled', v)} label="Enable gifts" />
+        <div className="fl-stack" style={{ gap: 'var(--fl-space-2)' }}>
+          <strong>Tips</strong>
+          <p style={{ margin: 0, color: 'var(--fl-neutral-600)', fontSize: 'var(--fl-font-sm)' }}>
+            Let viewers tip you in live rooms. Tips appear in chat and celebrate on the stream; turning this
+            off blocks new tips immediately, even mid-session.
+          </p>
+          <div className="fl-toolbar">
+            <span className="fl-label">Enable tips from viewers</span>
+            <Toggle checked={tipsEnabled} onChange={(v) => set('giftsEnabled', v)} label="Enable tips from viewers" />
+          </div>
         </div>
         {message ? <p className="fl-hint">{message}</p> : null}
         <Button onClick={save} loading={saving}>

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Input } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
-import { TwoFactorRequiredError, useAuth } from '../../auth/AuthContext';
+import { LoginOtpRequiredError, TwoFactorRequiredError, useAuth } from '../../auth/AuthContext';
 import { authApi } from '../../api/auth';
 import { AuthLayout } from './AuthLayout';
 
@@ -37,6 +37,9 @@ export function LoginPage() {
       if (err instanceof TwoFactorRequiredError) {
         setChallengeToken(err.challengeToken);
         setError(null);
+      } else if (err instanceof LoginOtpRequiredError) {
+        // Every login requires an emailed OTP — go verify, then return.
+        navigate('/verify', { state: { identifier, purpose: 'login' }, replace: true });
       } else {
         setError(err instanceof ApiClientError ? err.message : 'Login failed');
       }

@@ -4,6 +4,7 @@ import type {
   PrivateSession,
   PublicUser,
   Room,
+  ScheduledCall,
   ScheduledStreamDto,
   VerificationStatus,
 } from '@friend-live/contracts';
@@ -15,11 +16,31 @@ export interface AuthTokens {
   user: PublicUser;
 }
 
+export interface LoginOtpRequired {
+  userId: string;
+  requiresOtp: true;
+  sentTo?: string;
+}
+
 export const authApi = {
-  async login(identifier: string, password: string): Promise<AuthTokens> {
-    const res = await api.post<AuthTokens>('/auth/login', { identifier, password });
+  async login(identifier: string, password: string): Promise<AuthTokens | LoginOtpRequired> {
+    const res = await api.post<AuthTokens & Partial<LoginOtpRequired>>('/auth/login', { identifier, password });
+    if (res.requiresOtp) {
+      return { userId: res.userId!, requiresOtp: true, sentTo: res.sentTo };
+    }
     tokenStore.set(res.accessToken, res.refreshToken);
     return res;
+  },
+  async verifyOtp(input: { identifier: string; otp: string; purpose: 'register' | 'login' | 'reset' }): Promise<AuthTokens> {
+    const res = await api.post<AuthTokens>('/auth/verify-otp', input);
+    tokenStore.set(res.accessToken, res.refreshToken);
+    return res;
+  },
+  async resendOtp(input: { identifier: string; purpose: 'register' | 'login' | 'reset' }) {
+    return api.post<{ ok: boolean }>('/auth/resend-otp', input);
+  },
+  async register(input: Record<string, unknown>): Promise<{ userId: string }> {
+    return api.post<{ userId: string }>('/auth/register', input);
   },
   async me(): Promise<PublicUser> {
     return api.get('/users/me');
@@ -38,6 +59,7 @@ export interface StudioOverview {
   handle: string;
   verificationStatus: string;
   presence: string;
+  isAvailable: boolean;
   followerCount: number;
   liveRoom: { id: string; title: string; status?: string; currentParticipants: number } | null;
 }
@@ -70,11 +92,28 @@ export interface EarningsBreakdown {
 
 export const studioApi = {
   overview: () => api.get<StudioOverview>('/studio/overview'),
+  setAvailability: (isAvailable: boolean) => api.put<{ isAvailable: boolean }>('/studio/availability', { isAvailable }),
   streams: () => api.get<Room[]>('/studio/streams'),
   profile: () => api.get<Record<string, unknown>>('/studio/profile'),
-  createStream: (input: { title: string; description?: string; categoryId?: string; language?: string; type?: string; priceTokens?: number }) =>
+  createStream: (input: { title?: string; description?: string; categoryId?: string; language?: string; type?: string; priceTokens?: number } = {}) =>
     api.post<Room>('/streams', input),
+  room: (id: string) => api.get<Room>(`/streams/${id}`),
   endStream: (id: string) => api.delete<Room>(`/streams/${id}`),
+  calls: () => api.get<ScheduledCall[]>('/calls/mine'),
+  createCall: (input: {
+    mode: 'one_to_one' | 'group';
+    kind: 'voice' | 'video';
+    title: string;
+    pricePerMinTokens?: number;
+    entryTokens?: number;
+    durationMin?: number;
+    maxSeats?: number;
+    scheduledAt: string;
+  }) => api.post<ScheduledCall>('/calls', input),
+  updateCall: (id: string, input: { title?: string; scheduledAt?: string; durationMin?: number; cancel?: boolean }) =>
+    api.patch<ScheduledCall>(`/calls/${id}`, input),
+  startCall: (id: string) => api.post<ScheduledCall>(`/calls/${id}/start`),
+  endCall: (id: string) => api.post<ScheduledCall>(`/calls/${id}/end`),
 
   rates: () => api.get<CreatorRates>('/studio/rates'),
   updateRates: (input: Partial<Omit<CreatorRates, 'creatorId'>>) => api.put<CreatorRates>('/studio/rates', input),

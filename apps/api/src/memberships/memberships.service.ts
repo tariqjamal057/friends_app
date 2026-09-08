@@ -58,7 +58,9 @@ export class MembershipsService {
     }
 
     const key = `membership:${planId}:${userId}`;
-    const result = await this.ledger.debit(userId, plan.priceTokens, {
+    // Double-entry: membership fee debits the viewer and credits the plan's
+    // creator in one transaction.
+    const result = await this.ledger.transfer(userId, plan.creatorId, plan.priceTokens, {
       reason: 'membership',
       refType: 'plan',
       refId: planId,

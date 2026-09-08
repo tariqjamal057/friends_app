@@ -24,3 +24,10 @@ export const api = new ApiClient({
     if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
   },
 });
+
+/** Resolve an API-served file path (e.g. /uploads/id.png) to a full URL. */
+export function apiFileUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  const base = api.baseUrl.replace(/\/api\/v1$/, '');
+  return `${base}${path}`;
+}

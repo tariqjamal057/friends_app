@@ -37,6 +37,7 @@ export type RoomStatus = (typeof RoomStatus)[keyof typeof RoomStatus];
 
 export const CreatorStatus = {
   offline: 'offline',
+  online: 'online',
   live: 'live',
   private_group: 'private_group',
   one_to_one: 'one_to_one',
@@ -108,6 +109,7 @@ export const LedgerReason = {
   refund: 'refund',
   bonus: 'bonus',
   promo: 'promo',
+  payout: 'payout',
 } as const;
 export type LedgerReason = (typeof LedgerReason)[keyof typeof LedgerReason];
 
@@ -220,3 +222,33 @@ export const ScheduledStreamStatus = {
 } as const;
 export type ScheduledStreamStatus =
   (typeof ScheduledStreamStatus)[keyof typeof ScheduledStreamStatus];
+
+// --- Scheduled private calls ---
+
+export const CallMode = {
+  one_to_one: 'one_to_one',
+  group: 'group',
+} as const;
+export type CallMode = (typeof CallMode)[keyof typeof CallMode];
+
+export const CallKind = {
+  voice: 'voice',
+  video: 'video',
+} as const;
+export type CallKind = (typeof CallKind)[keyof typeof CallKind];
+
+export const CallStatus = {
+  scheduled: 'scheduled',
+  live: 'live',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+export type CallStatus = (typeof CallStatus)[keyof typeof CallStatus];
+
+export const CallBookingStatus = {
+  booked: 'booked',
+  joined: 'joined',
+  cancelled: 'cancelled',
+  refunded: 'refunded',
+} as const;
+export type CallBookingStatus = (typeof CallBookingStatus)[keyof typeof CallBookingStatus];

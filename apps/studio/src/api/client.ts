@@ -24,3 +24,19 @@ export const api = new ApiClient({
     if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
   },
 });
+
+/** Raw multipart upload (govt ID documents). Returns the served file URL. */
+export async function uploadFile(file: File): Promise<string> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${api.baseUrl}/uploads`, {
+    method: 'POST',
+    headers: tokenStore.getAccess() ? { Authorization: `Bearer ${tokenStore.getAccess()}` } : undefined,
+    body: form,
+  });
+  const payload = (await res.json().catch(() => null)) as { data?: { url?: string }; error?: { detail?: string } } | null;
+  if (!res.ok || !payload?.data?.url) {
+    throw new Error(payload?.error?.detail ?? 'Upload failed');
+  }
+  return payload.data.url;
+}

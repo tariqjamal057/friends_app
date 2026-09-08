@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.module';
+import { PresenceService } from '../presence/presence.module';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 
 @Injectable()
 export class StudioService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly presence: PresenceService,
+  ) {}
 
   async overview(userId: string) {
     const [profile, liveRoom, followerCount] = await Promise.all([
@@ -28,11 +32,18 @@ export class StudioService {
       handle: profile.handle,
       verificationStatus: profile.verificationStatus,
       presence: profile.presence,
+      isAvailable: profile.isAvailable,
       followerCount,
       liveRoom: liveRoom
         ? { id: liveRoom.id, title: liveRoom.title, status: liveRoom.status, currentParticipants: liveRoom.currentParticipants }
         : null,
     };
+  }
+
+  /** Creator-controlled "Online" toggle — visible without broadcasting. */
+  async setAvailability(userId: string, isAvailable: boolean) {
+    await this.presence.setAvailability(userId, isAvailable);
+    return { isAvailable };
   }
 
   async streams(userId: string) {
@@ -84,9 +95,7 @@ export class StudioService {
     });
   }
 
-  async applyVerification(userId: string, _documentUrl?: string) {
-    // Document review happens in the admin queue; the URL is accepted for
-    // forward-compatibility with a document store.
+  async applyVerification(userId: string, documentUrl?: string) {
     const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
     if (!profile) {
       throw new AppError({ status: HttpStatus.FORBIDDEN, code: ErrorCode.FORBIDDEN, detail: 'Only creators can apply.' });
@@ -98,9 +107,19 @@ export class StudioService {
         detail: 'Your verification request is already being reviewed.',
       });
     }
+    if (!documentUrl && !profile.idDocumentUrl) {
+      throw new AppError({
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.VALIDATION_FAILED,
+        detail: 'Upload a government ID document before requesting verification.',
+      });
+    }
     await this.prisma.creatorProfile.update({
       where: { userId },
-      data: { verificationStatus: 'pending' },
+      data: {
+        verificationStatus: 'pending',
+        ...(documentUrl ? { idDocumentUrl: documentUrl, idDocumentUploadedAt: new Date() } : {}),
+      },
     });
     return { ok: true };
   }
@@ -218,42 +237,21 @@ export class StudioService {
   }
 
   async earnings(userId: string) {
-    const [gifts, sessions, activeMemberships, rooms] = await Promise.all([
-      this.prisma.gift.aggregate({ where: { recipientId: userId }, _sum: { amountTokens: true } }),
-      this.prisma.privateSession.aggregate({
-        where: { creatorId: userId, status: 'ended' },
-        _sum: { totalTokens: true },
-      }),
-      this.prisma.membership.findMany({
-        where: { status: 'active', plan: { creatorId: userId } },
-        include: { plan: true },
-      }),
-      this.prisma.room.findMany({
-        where: { creatorId: userId, type: 'paid_group' },
-        select: { id: true },
-      }),
-    ]);
-
-    const membershipTokens = activeMemberships.reduce((sum, m) => sum + m.plan.priceTokens, 0);
-
-    const roomIds = rooms.map((r) => r.id);
-    const groupRooms = roomIds.length
-      ? await this.prisma.tokenLedger.aggregate({
-          where: { reason: 'group_room', refType: 'room', refId: { in: roomIds } },
-          _sum: { amountTokens: true },
-        })
-      : { _sum: { amountTokens: 0 } };
-
+    // Authoritative split straight off the earnings rollups — the ledger's
+    // mirrored credit entries are the single source of truth for what a
+    // creator earned, so no ad-hoc aggregates are needed.
+    const rows = await this.prisma.earningsDaily.groupBy({
+      by: ['reason'],
+      where: { creatorId: userId },
+      _sum: { tokens: true },
+    });
+    const byReason = new Map(rows.map((r) => [r.reason, r._sum.tokens ?? 0]));
     return {
-      gifts: gifts._sum.amountTokens ?? 0,
-      sessions: sessions._sum.totalTokens ?? 0,
-      memberships: membershipTokens,
-      groupRooms: groupRooms._sum.amountTokens ?? 0,
-      total:
-        (gifts._sum.amountTokens ?? 0) +
-        (sessions._sum.totalTokens ?? 0) +
-        membershipTokens +
-        (groupRooms._sum.amountTokens ?? 0),
+      gifts: byReason.get('gift') ?? 0,
+      sessions: byReason.get('private_session') ?? 0,
+      memberships: byReason.get('membership') ?? 0,
+      groupRooms: byReason.get('group_room') ?? 0,
+      total: rows.reduce((sum, r) => sum + (r._sum.tokens ?? 0), 0),
     };
   }
 

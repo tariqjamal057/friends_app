@@ -1,14 +1,81 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Avatar, Badge, Button, ChatMessage, CurrencyInput, LiveRoomShell, Modal, useToast } from '@friend-live/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  CircleStop,
+  DoorOpen,
+  Eye,
+  Maximize,
+  Mic,
+  MicOff,
+  MonitorPlay,
+  Pause,
+  PhoneIncoming,
+  Pin,
+  Play,
+  RotateCcw,
+  SendHorizontal,
+  Shield,
+  UserPlus,
+  UsersRound,
+  Video,
+  VideoOff,
+  X,
+} from 'lucide-react';
+import type { Message } from '@friend-live/contracts';
+import { Avatar, Button, ChatMessage, CurrencyInput, IconButton, LiveRoomShell, Modal, useToast } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { useApi } from '../lib/useApi';
 import { useAuth } from '../auth/AuthContext';
 import { studioApi } from '../api/resources';
+import { ConsolePanels, ConsoleTabs, normalizeTab, type ConsoleTab } from '../components/ConsoleTabs';
+
+function formatElapsed(from: string): string {
+  const total = Math.max(0, Math.floor((Date.now() - new Date(from).getTime()) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+export interface Tipper {
+  senderId: string;
+  senderName: string;
+  totalTokens: number;
+}
+
+/** Session-scoped spend per user, aggregated from gift chat lines. */
+function summarizeTippers(messages: Message[]): Tipper[] {
+  const map = new Map<string, Tipper>();
+  for (const m of messages) {
+    if (m.kind !== 'gift') continue;
+    let gift: { senderName?: string; amountTokens?: number } | null = null;
+    try {
+      gift = JSON.parse(m.content) as { senderName?: string; amountTokens?: number };
+    } catch {
+      // Legacy gift line without enrichment — still counts toward the user.
+    }
+    const entry = map.get(m.senderId) ?? {
+      senderId: m.senderId,
+      senderName: gift?.senderName ?? 'someone',
+      totalTokens: 0,
+    };
+    entry.totalTokens += typeof gift?.amountTokens === 'number' ? gift.amountTokens : 0;
+    if (gift?.senderName) entry.senderName = gift.senderName;
+    map.set(m.senderId, entry);
+  }
+  return [...map.values()].sort((a, b) => b.totalTokens - a.totalTokens);
+}
 
 export function BroadcasterRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = normalizeTab(searchParams.get('tab'));
   const { user } = useAuth();
   const {
     state,
@@ -17,6 +84,10 @@ export function BroadcasterRoomPage() {
     messages,
     sendMessage,
     togglePause,
+    micEnabled,
+    cameraEnabled,
+    toggleMic,
+    toggleCamera,
     error,
     previewRef,
     start,
@@ -29,13 +100,26 @@ export function BroadcasterRoomPage() {
   } = useBroadcast();
   const { toast } = useToast();
   const { data: rates } = useApi(() => studioApi.rates());
+  const { data: room } = useApi(() => studioApi.room(roomId!), [roomId]);
   const { data: groups, refetch: refetchGroups } = useApi(() => studioApi.listGroups(roomId!), [roomId]);
+  const [elapsed, setElapsed] = useState('00:00');
   const [draft, setDraft] = useState('');
-  const [price, setPrice] = useState<number | undefined>(undefined);
+  const [price, setPrice] = useState<number | null>(null);
+  const [priceOpen, setPriceOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [groupError, setGroupError] = useState<string | null>(null);
   const [responding, setResponding] = useState(false);
   const [ending, setEnding] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const tippers = useMemo(() => summarizeTippers(messages), [messages]);
+
+  const startedAt = room?.startedAt ?? null;
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    setElapsed(formatElapsed(startedAt));
+    const id = setInterval(() => setElapsed(formatElapsed(startedAt)), 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
 
   useEffect(() => {
     if (roomId) void start(roomId, { video: true });
@@ -49,6 +133,7 @@ export function BroadcasterRoomPage() {
     try {
       await studioApi.createGroup(roomId!, { priceTokens: groupPrice, schedule });
       refetchGroups();
+      setPriceOpen(false);
     } catch (e) {
       setGroupError(e instanceof Error ? e.message : 'Could not start group.');
     } finally {
@@ -103,124 +188,172 @@ export function BroadcasterRoomPage() {
   return (
     <div className="fl-live-room studio-live-page">
       {error ? (
-        <div className="fl-error" role="alert" style={{ margin: 'var(--fl-space-2) 0' }}>
-          {error}
-          <Button size="sm" variant="secondary" style={{ marginLeft: 'var(--fl-space-2)' }} onClick={() => roomId && void start(roomId, { video: true })}>
-            Retry
+        <div className="studio-live-error" role="alert">
+          <span>{error}</span>
+          <Button size="sm" variant="secondary" onClick={() => roomId && void start(roomId, { video: true })}>
+            <RotateCcw size={13} strokeWidth={2} aria-hidden="true" /> Retry
           </Button>
         </div>
       ) : null}
-      <header className="fl-live-room__header studio-live-header">
-        <div className="fl-live-room__creator">
-          <Avatar src={user?.avatarUrl} alt={user?.email ?? 'Creator'} size={40} status="live" />
-          <div className="fl-live-room__creator-copy">
-            <div className="fl-row studio-live-header__identity" style={{ gap: 'var(--fl-space-2)' }}>
-              <strong>{user?.email ?? 'Creator broadcast'}</strong>
-              <Badge variant={isPaused ? 'neutral' : 'live'}>{isPaused ? 'Paused' : 'Live'}</Badge>
-              <span className="fl-hint">{viewerCount} watching</span>
+
+      <header className="studio-live-telemetry">
+        <div className="studio-live-telemetry__id">
+          <Avatar src={user?.avatarUrl} alt={user?.email ?? 'Creator'} size={38} status={isPaused ? 'none' : 'live'} />
+          <div className="studio-live-telemetry__copy">
+            <strong>{user?.email?.split('@')[0] ?? 'Creator broadcast'}</strong>
+            <div className="studio-live-telemetry__meta">
+              <span className={isPaused ? '' : 'is-live'}>
+                <i className="studio-live-dot" aria-hidden="true" />
+                {isPaused ? 'PAUSED' : 'LIVE'} · {elapsed}
+              </span>
+              <span><Eye size={13} strokeWidth={1.8} aria-hidden="true" /> {viewerCount.toLocaleString()}</span>
+              <span><Activity size={13} strokeWidth={1.8} aria-hidden="true" /> {state === 'reconnecting' ? 'Recovering' : 'Good'}</span>
+              {switching ? <span>Switching…</span> : null}
             </div>
-            <div className="fl-hint">Broadcast control room</div>
           </div>
         </div>
-        <div className="fl-live-room__header-actions">
-          <span className="fl-badge fl-badge--neutral">Stream health: {state === 'reconnecting' ? 'Recovering' : 'Good'}</span>
-          <Button size="sm" variant="secondary" onClick={() => navigate('/streams')}>Manage streams</Button>
+        <div className="studio-live-telemetry__actions">
+          <Button size="sm" variant="secondary" onClick={() => navigate('/')}>
+            <MonitorPlay size={14} strokeWidth={1.8} aria-hidden="true" /> Console
+          </Button>
         </div>
       </header>
 
       <div className="fl-live-room__main studio-live-main">
         <section className="fl-live-room__media-column studio-live-media-column">
-          <div className="fl-live-room__chips studio-live-toolbar" aria-label="Broadcast controls">
-            <span className="fl-live-room__chip fl-live-room__chip--active">Live broadcast</span>
-            {switching ? <span className="fl-live-room__chip">Switching…</span> : null}
-            <span className="fl-live-room__chip">{viewerCount.toLocaleString()} viewers</span>
-            <span className="fl-live-room__chip">Public room</span>
-            <span className="fl-live-room__chips-spacer" />
-            <Button size="sm" variant="secondary" onClick={togglePause}>{isPaused ? 'Resume stream' : 'Pause stream'}</Button>
-             <Button size="sm" variant="danger" loading={ending} disabled={ending} onClick={endStream}>End stream</Button>
-          </div>
-
-          <div className="fl-live-room__media studio-live-media">
-            <div style={{ position: 'relative' }}>
-              <LiveRoomShell state={state} title="Broadcast preview" viewerCount={viewerCount}>
-                <video ref={previewRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-              </LiveRoomShell>
+          <div className="studio-stage" ref={stageRef}>
+            <LiveRoomShell state={state} title={room?.title ?? 'Broadcast'} viewerCount={viewerCount}>
+              <video ref={previewRef} autoPlay muted playsInline />
+            </LiveRoomShell>
+            <div className="studio-media-controls" role="toolbar" aria-label="Video controls">
+              <IconButton label={micEnabled ? 'Mute microphone' : 'Unmute microphone'} active={micEnabled} onClick={toggleMic}>
+                {micEnabled ? <Mic size={15} strokeWidth={2} aria-hidden="true" /> : <MicOff size={15} strokeWidth={2} aria-hidden="true" />}
+              </IconButton>
+              <IconButton label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'} active={cameraEnabled} onClick={toggleCamera}>
+                {cameraEnabled ? <Video size={15} strokeWidth={2} aria-hidden="true" /> : <VideoOff size={15} strokeWidth={2} aria-hidden="true" />}
+              </IconButton>
+              <IconButton label={isPaused ? 'Resume broadcast' : 'Pause broadcast'} active={isPaused} onClick={togglePause}>
+                {isPaused ? <Play size={15} strokeWidth={2} aria-hidden="true" /> : <Pause size={15} strokeWidth={2} aria-hidden="true" />}
+              </IconButton>
+              <IconButton label="Fullscreen" onClick={() => stageRef.current?.requestFullscreen?.()}>
+                <Maximize size={15} strokeWidth={2} aria-hidden="true" />
+              </IconButton>
+              <IconButton label="End stream" danger disabled={ending} onClick={() => void endStream()}>
+                <CircleStop size={15} strokeWidth={2} aria-hidden="true" />
+              </IconButton>
             </div>
           </div>
 
-          <div className="fl-live-room__action-bar studio-live-action-bar">
-            <div className="fl-live-room__action-group">
-              <span className="fl-badge fl-badge--neutral">Broadcast status: {state}</span>
-              <span className="fl-badge fl-badge--neutral">Private groups: {(groups ?? []).length}</span>
-            </div>
-            <div className="fl-live-room__action-group">
-              <Button size="sm" onClick={() => startGroup(false)} loading={creating}>Start group room</Button>
-              <Button size="sm" variant="secondary" onClick={() => startGroup(true)} loading={creating}>Schedule group</Button>
+          <div className="studio-dock" role="toolbar" aria-label="Broadcast controls">
+            <Button size="sm" variant="ghost" onClick={() => startGroup(true)} loading={creating} disabled={creating}>
+              <CalendarPlus size={14} strokeWidth={1.8} aria-hidden="true" /> Schedule group
+            </Button>
+            <div className="studio-dock__split">
+              <Button size="sm" className="studio-dock__group-btn" onClick={() => startGroup(false)} loading={creating} disabled={creating}>
+                <UsersRound size={14} strokeWidth={1.8} aria-hidden="true" /> Private group · {groupPrice.toLocaleString()} tokens
+              </Button>
+              <button
+                type="button"
+                className="studio-dock__caret"
+                aria-expanded={priceOpen}
+                aria-label="Adjust group price"
+                onClick={() => setPriceOpen((v) => !v)}
+              >
+                <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
             </div>
           </div>
 
-          <div className="fl-card fl-stack studio-group-card" style={{ padding: 'var(--fl-space-4)' }}>
-            <div>
-              <h1 className="fl-card__title">Private group rooms</h1>
-              <p style={{ margin: 0, color: 'var(--fl-neutral-600)' }}>Create and manage paid rooms without leaving the broadcast.</p>
+          {priceOpen ? (
+            <div className="studio-price-pop">
+              <CurrencyInput label="Entry price for the next group" currency="tokens" value={groupPrice} min={1} onChange={setPrice} />
+              <Button size="sm" variant="secondary" onClick={() => setPriceOpen(false)}>Done</Button>
             </div>
-            <CurrencyInput label="Entry price (tokens, one-time)" currency="tokens" value={groupPrice} min={1} onChange={setPrice} />
-            {groupError ? <span className="fl-error">{groupError}</span> : null}
-            {(groups ?? []).map((group) => (
-              <div key={group.id} className="fl-toolbar">
-                <div className="fl-row">
-                  <Badge variant={group.status === 'live' ? 'live' : 'neutral'}>
-                    {group.status === 'live' ? 'Live' : group.status === 'scheduled' ? 'Scheduled' : group.status}
-                  </Badge>
-                  <span>{group.priceTokens.toLocaleString()} tokens · {group.currentParticipants}/{group.participantLimit} joined</span>
+          ) : null}
+
+          {groupError ? <p className="fl-error" role="alert">{groupError}</p> : null}
+
+          {(groups ?? []).length > 0 ? (
+            <div className="studio-groups-strip" aria-label="Private group rooms">
+              {(groups ?? []).map((group) => (
+                <div key={group.id} className={`studio-group-chip${group.status === 'live' ? ' is-live' : ''}`} title={group.status}>
+                  <DoorOpen size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{group.priceTokens.toLocaleString()} tokens</span>
+                  <span className="studio-group-chip__count">{group.participantLimit > 0 ? `${group.currentParticipants}/${group.participantLimit}` : `${group.currentParticipants} joined`}</span>
+                  {group.status === 'live' ? (
+                    <button type="button" onClick={() => navigate(`/live/${roomId}/group/${group.id}`)}>
+                      Enter<PhoneIncoming size={12} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {group.status === 'scheduled' ? (
+                    <button type="button" className="studio-group-chip__cancel" aria-label="Cancel scheduled group" onClick={() => void cancelGroup(group.id)}>
+                      <X size={13} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </div>
-                <div className="fl-row">
-                  {group.status === 'live' ? <Button size="sm" onClick={() => navigate(`/live/${roomId}/group/${group.id}`)}>Broadcast</Button> : null}
-                  {group.status === 'scheduled' ? <Button size="sm" variant="danger" onClick={() => cancelGroup(group.id)}>Cancel</Button> : null}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : null}
         </section>
 
         <aside className="fl-live-room__chat-column studio-live-chat-column">
           <div className="fl-live-room__chat-header studio-live-chat-header">
             <div className="fl-live-room__chat-tabs">
               <button className="fl-live-room__chip fl-live-room__chip--active" type="button">Public chat</button>
-              <button className="fl-live-room__chip" type="button">Moderation</button>
+              <button className="fl-live-room__chip" type="button"><Shield size={12} strokeWidth={1.8} aria-hidden="true" /> Moderate</button>
             </div>
             <span className="fl-hint">Creator view</span>
           </div>
           <div className="fl-live-room__chat-panel studio-live-chat-panel">
+            {tippers.length > 0 ? (
+              <div className="studio-tippers" aria-label="Tips this session">
+                <strong>💎 Tippers this session</strong>
+                <div className="studio-tippers__list">
+                  {tippers.map((t, i) => (
+                    <span key={t.senderId} className="studio-tippers__row">
+                      <span className="studio-tippers__who">
+                        {['🥇', '🥈', '🥉'][i] ?? '💠'} {t.senderName}
+                      </span>
+                      <span className="studio-tippers__amount">{t.totalTokens.toLocaleString()} tokens</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="fl-card__body fl-toolbar" style={{ borderBottom: '1px solid var(--fl-neutral-200)' }}>
               <strong>Room messages</strong>
-              <Button size="sm" variant="ghost">Moderate</Button>
+              <Button size="sm" variant="ghost"><Pin size={13} strokeWidth={1.8} aria-hidden="true" /> Pin</Button>
             </div>
             <div className="fl-live-room__chat-list fl-chat">
               {messages.length === 0 ? <span className="fl-hint">No messages yet.</span> : messages.map((m) => <ChatMessage key={m.id} message={m} own={m.senderId === user?.id} />)}
             </div>
             <div className="fl-live-room__chat-composer">
-              <Button size="sm" variant="secondary">Pin</Button>
               <input className="fl-input" aria-label="Broadcast message" placeholder="Message viewers..." value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submitMessage(); }} />
-              <Button size="sm" onClick={submitMessage} disabled={!draft.trim()}>Send</Button>
+              <Button size="sm" onClick={submitMessage} disabled={!draft.trim()} aria-label="Send message">
+                <SendHorizontal size={14} strokeWidth={2} aria-hidden="true" />
+              </Button>
             </div>
-          </div>
-          <div className="fl-live-room__safety-note">
-            <strong>Creator tools</strong>
-            <span>Keep moderation actions close to the conversation while you broadcast.</span>
           </div>
         </aside>
       </div>
 
+      <div className="studio-live-controls">
+        <ConsoleTabs
+          value={tab}
+          onChange={(next: ConsoleTab) => setSearchParams(next === 'details' ? {} : { tab: next }, { replace: true })}
+        />
+        <ConsolePanels tab={tab} />
+      </div>
+
       <Modal open={Boolean(sessionRequest)} onClose={() => undefined} title="Private session request">
         <div className="fl-stack">
-          <span>A viewer wants a private {sessionRequest?.type} session.</span>
+          <span className="studio-modal-lead"><PhoneIncoming size={16} strokeWidth={1.8} aria-hidden="true" /> A viewer wants a private {sessionRequest?.type} session.</span>
           <div className="fl-row" style={{ justifyContent: 'flex-end', gap: 'var(--fl-space-2)' }}>
             <Button variant="secondary" loading={responding} onClick={() => respondToSession(false)}>
-              Decline
+              <X size={14} strokeWidth={2} aria-hidden="true" /> Decline
             </Button>
             <Button loading={responding} onClick={() => respondToSession(true)}>
-              Accept
+              <Check size={14} strokeWidth={2} aria-hidden="true" /> Accept
             </Button>
           </div>
         </div>
@@ -228,7 +361,7 @@ export function BroadcasterRoomPage() {
 
       <Modal open={Boolean(groupJoined)} onClose={clearGroupJoined} title="Group join">
         <div className="fl-stack">
-          <span>A viewer joined your private group.</span>
+          <span className="studio-modal-lead"><UserPlus size={16} strokeWidth={1.8} aria-hidden="true" /> A viewer joined your private group.</span>
           <Button variant="secondary" onClick={clearGroupJoined}>
             Got it
           </Button>

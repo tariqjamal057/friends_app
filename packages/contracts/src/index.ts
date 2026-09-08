@@ -2,6 +2,7 @@ export * from './enums';
 export * from './pages';
 export * from './types/admin';
 export * from './types/api';
+export * from './types/call';
 export * from './types/chat';
 export * from './types/gift';
 export * from './types/membership';

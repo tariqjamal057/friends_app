@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { Maximize, Volume2, VolumeX } from 'lucide-react';
 import {
   Button,
   ChatMessage,
@@ -7,6 +8,7 @@ import {
   ErrorState,
   GiftPicker,
   InsufficientBalanceDialog,
+  IconButton,
   LiveRoomShell,
   Modal,
   ReportDialog,
@@ -38,9 +40,7 @@ export function LiveRoomPage() {
     tips,
     expireTip,
     muted,
-    playing,
     toggleMute,
-    togglePlay,
     creatorMode,
     groupNonce,
     groupInvite,
@@ -69,13 +69,13 @@ export function LiveRoomPage() {
   const [sendingGift, setSendingGift] = useState<string | null>(null);
   const { data: giftCatalog } = useApi(() => giftsApi.catalog(), []);
 
+  // Media is only ever mounted while the public stream is actually live:
+  // private engagements and pauses show a status card instead of video.
+  const mediaVisible = creatorMode === 'live' && state === 'live';
+
   useEffect(() => {
     refetchGroups();
   }, [groupNonce, refetchGroups]);
-
-  useEffect(() => {
-    if (creatorMode !== 'live') videoRef.current?.pause();
-  }, [creatorMode]);
 
   useEffect(() => {
     if (sessionEvent) setPendingSession(null);
@@ -207,7 +207,7 @@ export function LiveRoomPage() {
           </div>
         </div>
         <div className="fl-live-room__header-actions">
-          <Button size="sm" variant="secondary" onClick={() => navigate(`/creator/${room.creator.handle ?? room.creatorId}/content`)}>
+          <Button size="sm" variant="secondary" onClick={() => navigate(`/creator/${room.creator.handle ?? room.creatorId}`)}>
             Profile
           </Button>
           <Button size="sm" onClick={() => navigate('/live-directory')}>Browse live</Button>
@@ -248,7 +248,9 @@ export function LiveRoomPage() {
           <div className="fl-live-room__media">
             <div style={{ position: 'relative' }}>
           <LiveRoomShell state={state} title={room.title} viewerCount={viewerCount}>
-            <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            {mediaVisible ? (
+              <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            ) : null}
           </LiveRoomShell>
               <div className="fl-tip-overlay" aria-live="polite">
                 {tips.map((tip) => (
@@ -269,11 +271,16 @@ export function LiveRoomPage() {
                   </span>
                 ))}
               </div>
-              <div className="fl-live-room__media-controls">
-                <Button size="sm" variant="secondary" onClick={toggleMute}>{muted ? 'Unmute' : 'Mute'}</Button>
-                <Button size="sm" variant="secondary" onClick={togglePlay}>{playing ? 'Pause' : 'Play'}</Button>
-                <Button size="sm" variant="secondary" onClick={() => videoRef.current?.requestFullscreen?.()}>Fullscreen</Button>
-              </div>
+              {mediaVisible ? (
+                <div className="fl-live-room__media-controls">
+                  <IconButton label={muted ? 'Unmute' : 'Mute'} active={!muted} onClick={toggleMute}>
+                    {muted ? <VolumeX size={15} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={15} strokeWidth={2} aria-hidden="true" />}
+                  </IconButton>
+                  <IconButton label="Fullscreen" onClick={() => videoRef.current?.requestFullscreen?.()}>
+                    <Maximize size={15} strokeWidth={2} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              ) : null}
           {creatorMode !== 'live' ? (
             <div
               style={{
@@ -288,9 +295,13 @@ export function LiveRoomPage() {
             >
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
-                  {creatorMode === 'private_group' ? 'Creator is hosting a private group' : 'Creator is in a private call'}
+                  {creatorMode === 'private_group'
+                    ? 'Creator is hosting a private group'
+                    : creatorMode === 'one_to_one'
+                      ? 'Creator is in a private call'
+                      : 'The creator will be right back'}
                 </div>
-                <div style={{ color: 'var(--fl-neutral-300)' }}>The stream will resume shortly.</div>
+                <div style={{ color: 'var(--fl-neutral-300)' }}>Only the status is shown — the stream resumes shortly.</div>
               </div>
             </div>
           ) : null}

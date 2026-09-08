@@ -24,10 +24,14 @@ export interface BroadcastContextValue {
   activeRoomId: string | null;
   isPaused: boolean;
   switching: boolean;
+  micEnabled: boolean;
+  cameraEnabled: boolean;
   start: (roomId: string, opts?: { video?: boolean }) => Promise<void>;
   switchTo: (roomId: string, opts?: { video?: boolean }) => Promise<void>;
   stop: () => Promise<void>;
   togglePause: () => void;
+  toggleMic: () => void;
+  toggleCamera: () => void;
   sendMessage: (content: string) => void;
   sessionRequest: SessionRequest | null;
   clearSessionRequest: () => void;
@@ -46,6 +50,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
   const [switching, setSwitching] = useState(false);
   const [sessionRequest, setSessionRequest] = useState<SessionRequest | null>(null);
   const [groupJoined, setGroupJoined] = useState<GroupJoined | null>(null);
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
 
   const previewRef = useRef<HTMLVideoElement>(null);
   const remoteRef = useRef<HTMLVideoElement>(null);
@@ -216,10 +222,25 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
           'and add this origin, or open the app through an HTTPS tunnel.',
       );
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
-    localStreamRef.current = stream;
-    if (previewRef.current) previewRef.current.srcObject = stream;
-    return stream;
+    // The console page pre-warms the camera and releases it on unmount; a
+    // broadcast start that races that release can be rejected by the OS.
+    // One short retry absorbs the handoff.
+    const grab = () =>
+      navigator.mediaDevices.getUserMedia({ video, audio: true }).then((stream) => {
+        localStreamRef.current = stream;
+        if (previewRef.current) previewRef.current.srcObject = stream;
+        return stream;
+      });
+    try {
+      return await grab();
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        return await grab();
+      } catch {
+        throw e;
+      }
+    }
   }, []);
 
   const createSendTransport = useCallback(async (roomId: string, device: Device) => {
@@ -354,6 +375,22 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     getLiveSocket().emit(paused ? 'rtc:pause' : 'rtc:resume', { roomId });
   }, []);
 
+  // Local device toggles flip the captured track; mediasoup keeps the
+  // producer and simply stops sending frames while a track is disabled.
+  const toggleMic = useCallback(() => {
+    const track = localStreamRef.current?.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    setMicEnabled(track.enabled);
+  }, []);
+
+  const toggleCamera = useCallback(() => {
+    const track = localStreamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    setCameraEnabled(track.enabled);
+  }, []);
+
   const sendMessage = useCallback((content: string) => {
     const roomId = activeRoomIdRef.current;
     if (roomId) getLiveSocket().emit('chat:send', { roomId, content, kind: 'text' });
@@ -380,10 +417,14 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     activeRoomId,
     isPaused: state === 'paused',
     switching,
+    micEnabled,
+    cameraEnabled,
     start,
     switchTo,
     stop,
     togglePause,
+    toggleMic,
+    toggleCamera,
     sendMessage,
     sessionRequest,
     clearSessionRequest: () => setSessionRequest(null),

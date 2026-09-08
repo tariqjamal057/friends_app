@@ -160,7 +160,9 @@ export class SessionsService implements OnModuleInit {
     }
 
     const currentStatus = await this.presence.getStatus(creatorId);
-    if (currentStatus !== 'live') {
+    // 'live' (public stream) and 'online' (available, no broadcast) are both
+    // valid starting points — scheduled 1:1 calls start without a public room.
+    if (currentStatus === 'private_group' || currentStatus === 'one_to_one') {
       throw new AppError({
         status: HttpStatus.CONFLICT,
         code: ErrorCode.CONFLICT,
@@ -302,6 +304,11 @@ export class SessionsService implements OnModuleInit {
       },
     });
     await this.media.closeRouter(id).catch(() => undefined);
+    // A scheduled 1:1 call that ran through this session is now complete.
+    await this.prisma.scheduledCall.updateMany({
+      where: { sessionId: id, status: 'live' },
+      data: { status: 'completed' },
+    });
 
     if (wasInProgress) {
       await this.liveMode.exitToPublic(session.creatorId, 'one_to_one');
@@ -377,7 +384,9 @@ export class SessionsService implements OnModuleInit {
     }
 
     state.tickCount += 1;
-    const { replayed } = await this.ledger.debit(viewerId, ratePerMinTokens, {
+    // Double-entry: each billing minute debits the viewer and credits the
+    // creator in one transaction (both sides auditable, nothing lost).
+    const { replayed } = await this.ledger.transfer(viewerId, session.creatorId, ratePerMinTokens, {
       reason: 'private_session',
       refType: 'session',
       refId: sessionId,

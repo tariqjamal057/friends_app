@@ -8,7 +8,7 @@ export function AuditLogRow({ log }: AuditLogRowProps) {
   return (
     <tr>
       <td data-label="When">{new Date(log.createdAt).toLocaleString()}</td>
-      <td data-label="Actor">{log.actorName ?? log.actorId.slice(0, 8)}</td>
+      <td data-label="Actor">{log.actorName ?? log.actorId?.slice(0, 8) ?? 'system'}</td>
       <td data-label="Action">
         <code className="fl-audit-row__action">{log.action}</code>
       </td>

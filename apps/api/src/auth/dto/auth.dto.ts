@@ -1,4 +1,45 @@
-import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsOptional, IsString, Min, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class CreatorRegistrationDto {
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  whatsapp?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(18, { message: 'Models must be at least 18 years old.' })
+  age?: number;
+
+  @IsOptional()
+  @IsString()
+  gender?: string;
+
+  @IsOptional()
+  @IsString()
+  sexuality?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(30)
+  weightKg?: number;
+
+  @IsOptional()
+  @IsString()
+  bodyType?: string;
+
+  @IsOptional()
+  @IsString()
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  idDocumentUrl?: string;
+}
 
 export class RegisterDto {
   @IsOptional()
@@ -15,6 +56,11 @@ export class RegisterDto {
 
   @IsIn(['viewer', 'creator'])
   role: 'viewer' | 'creator';
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreatorRegistrationDto)
+  creator?: CreatorRegistrationDto;
 }
 
 export class LoginDto {

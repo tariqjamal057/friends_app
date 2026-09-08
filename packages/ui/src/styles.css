@@ -1609,13 +1609,27 @@ video {
 }
 
 .fl-chat-message--gift .fl-chat-message__bubble {
-  background: color-mix(in srgb, #f59e0b 16%, var(--fl-neutral-0));
-  border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 24%, var(--fl-neutral-0)), color-mix(in srgb, #fbbf24 12%, var(--fl-neutral-0)));
+  border: 1px solid color-mix(in srgb, #f59e0b 55%, transparent);
+  box-shadow: 0 1px 6px color-mix(in srgb, #f59e0b 25%, transparent);
   color: var(--fl-neutral-800);
 }
 
 .fl-chat-message--gift .fl-chat-message__meta {
   color: #b45309;
+  font-weight: 600;
+}
+
+/* Tip tag chip so gift lines read as highlighted tip events, not chat. */
+.fl-chat-message__tip-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: var(--fl-neutral-0);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 
 /* Floating tip celebration over the stage */
@@ -1868,6 +1882,51 @@ video {
   top: var(--fl-space-3);
   right: var(--fl-space-3);
   z-index: 1;
+}
+
+/* Round icon-only control for media surfaces; never carries text. */
+.fl-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: var(--fl-neutral-0);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+
+.fl-icon-btn:hover {
+  background: rgba(0, 0, 0, 0.68);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.fl-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.fl-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fl-icon-btn--active {
+  background: var(--fl-brand-600);
+  border-color: var(--fl-brand-600);
+}
+
+.fl-icon-btn--danger {
+  background: rgba(220, 38, 38, 0.85);
+  border-color: rgba(220, 38, 38, 0.9);
+}
+
+.fl-icon-btn--danger:hover {
+  background: #dc2626;
+  border-color: #dc2626;
 }
 
 .fl-live-room__action-bar {
@@ -2649,6 +2708,196 @@ video {
   gap: var(--fl-space-2);
 }
 
+/* ==========================================================================
+   Category tabs (Girls / Couple / Gay / Trans)
+   ========================================================================== */
+.fl-cattabs-wrap {
+  position: sticky;
+  top: 56px;
+  z-index: 5;
+  background: var(--fl-bg);
+  padding: var(--fl-space-2) 0;
+}
+
+.fl-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-6);
+  scroll-margin-top: 110px;
+}
+
+.fl-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-2);
+}
+
+.fl-section__more {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--fl-space-1);
+}
+
+.fl-cattabs {
+  display: flex;
+  gap: var(--fl-space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: var(--fl-space-1);
+}
+
+.fl-cattabs::-webkit-scrollbar {
+  display: none;
+}
+
+.fl-cattabs__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-4);
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  background: var(--fl-surface);
+  color: var(--fl-text);
+  font: inherit;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--fl-motion-fast) ease, background var(--fl-motion-fast) ease;
+}
+
+.fl-cattabs__btn:hover {
+  border-color: var(--fl-brand);
+}
+
+.fl-cattabs__btn.is-active {
+  background: var(--fl-brand);
+  border-color: var(--fl-brand);
+  color: #fff;
+}
+
+.fl-cattabs__icon {
+  font-size: var(--fl-font-md);
+  line-height: 1;
+}
+
+/* ==========================================================================
+   Two-row slider (category sections, related & suggestion rows)
+   ========================================================================== */
+.fl-slider {
+  position: relative;
+}
+
+.fl-slider__track {
+  display: grid;
+  grid-auto-flow: column;
+  /* Two stacked rows; items fill column-first (pairs per page). */
+  grid-template-rows: repeat(2, auto);
+  /* 6 visible columns on desktop, zero gap between cards. */
+  grid-auto-columns: calc(100% / 6);
+  gap: 0;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding-bottom: var(--fl-space-2);
+}
+
+.fl-slider__track::-webkit-scrollbar {
+  display: none;
+}
+
+.fl-slider__track > * {
+  scroll-snap-align: start;
+}
+
+/* Seamless wall: cards inside sliders lose their own border/radius so the
+   two rows read as one continuous grid with zero space. */
+.fl-slider__track .fl-card {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.fl-slider__track .fl-card:hover {
+  box-shadow: none;
+  transform: none;
+  filter: brightness(1.08);
+}
+
+.fl-slider__arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fl-surface) 88%, transparent);
+  color: var(--fl-text);
+  font-size: var(--fl-font-lg);
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+  box-shadow: var(--fl-shadow-sm);
+}
+
+.fl-slider__arrow:hover {
+  border-color: var(--fl-brand);
+  color: var(--fl-brand);
+}
+
+.fl-slider__arrow--prev {
+  left: calc(-1 * var(--fl-space-2));
+}
+
+.fl-slider__arrow--next {
+  right: calc(-1 * var(--fl-space-2));
+}
+
+/* Mobile: exactly two cards per row, zero gap, no side padding. */
+@media (max-width: 640px) {
+  .fl-slider__track {
+    grid-auto-columns: calc(100% / 2);
+  }
+}
+
+/* Desktop: 6 columns; tablets: 4. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .fl-slider__track {
+    grid-auto-columns: calc(100% / 4);
+  }
+}
+
+@media (min-width: 641px) {
+  .fl-slider__arrow {
+    opacity: 0;
+    transition: opacity var(--fl-motion-fast) ease;
+  }
+
+  .fl-slider:hover .fl-slider__arrow,
+  .fl-slider__arrow:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   Tight grid — 2-up, zero gap (mobile-first stream wall)
+   ========================================================================== */
+.fl-grid--tight {
+  gap: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 900px) {
+  .fl-grid--tight {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+}
+
 .fl-discover__aside {
   position: sticky;
   top: calc(var(--fl-space-4) + 56px);
@@ -2951,6 +3200,21 @@ video {
   .fl-discover {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+  }
+
+  /* Mobile: stream wall runs edge-to-edge — no left/right page padding. */
+  .fl-discover.fl-page {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .fl-discover__main {
+    padding: 0;
+  }
+
+  .fl-discover__main .fl-toolbar,
+  .fl-discover__main > .fl-upcoming {
+    padding: 0 var(--fl-space-3);
   }
 
   /* Desktop sidebar hidden — the Filters button + popup replaces it. */

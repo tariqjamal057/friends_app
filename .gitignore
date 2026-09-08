@@ -19,3 +19,6 @@ coverage/
 # Prisma
 apps/api/prisma/*.db
 apps/api/prisma/*.db-journal
+
+# User uploads (govt ID documents etc.)
+apps/api/uploads/

@@ -38,6 +38,8 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    const creatorInfo = dto.role === 'creator' ? dto.creator : undefined;
+    const phone = dto.phone ?? creatorInfo?.phone;
     if (dto.email && (await this.findUserByIdentifier(dto.email))) {
       throw new AppError({
         status: HttpStatus.CONFLICT,
@@ -45,18 +47,32 @@ export class AuthService {
         detail: 'An account with this email already exists.',
       });
     }
-    if (dto.phone && (await this.findUserByIdentifier(dto.phone))) {
+    if (phone && (await this.findUserByIdentifier(phone))) {
       throw new AppError({
         status: HttpStatus.CONFLICT,
         code: ErrorCode.AUTH_PHONE_TAKEN,
         detail: 'An account with this phone number already exists.',
       });
     }
+    if (dto.role === 'creator' && dto.email == null) {
+      throw new AppError({
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.VALIDATION_FAILED,
+        detail: 'Models must register with an email address.',
+      });
+    }
+    if (dto.role === 'creator' && (creatorInfo?.age ?? 0) < 18) {
+      throw new AppError({
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.VALIDATION_FAILED,
+        detail: 'Models must be at least 18 years old.',
+      });
+    }
 
     const user = await this.prisma.user.create({
       data: {
         email: dto.email,
-        phone: dto.phone,
+        phone,
         passwordHash: await bcrypt.hash(dto.password, 10),
         role: dto.role as UserRole,
       },
@@ -65,7 +81,19 @@ export class AuthService {
     if (user.role === 'creator') {
       const handle = await this.uniqueHandle(user.email ?? user.phone ?? user.id);
       await this.prisma.creatorProfile.create({
-        data: { userId: user.id, displayName: user.email ?? 'Creator', handle },
+        data: {
+          userId: user.id,
+          displayName: creatorInfo?.displayName?.trim() || user.email || 'Creator',
+          handle,
+          whatsapp: creatorInfo?.whatsapp,
+          age: creatorInfo?.age,
+          gender: creatorInfo?.gender,
+          sexuality: creatorInfo?.sexuality,
+          weightKg: creatorInfo?.weightKg,
+          bodyType: creatorInfo?.bodyType,
+          idDocumentUrl: creatorInfo?.idDocumentUrl,
+          idDocumentUploadedAt: creatorInfo?.idDocumentUrl ? new Date() : undefined,
+        },
       });
       await this.prisma.creatorRates.create({ data: { creatorId: user.id } });
     }
@@ -75,7 +103,7 @@ export class AuthService {
     return { userId: user.id };
   }
 
-  async login(dto: LoginDto, device?: { deviceType?: string; os?: string; browser?: string; ipHash?: string }) {
+  async login(dto: LoginDto, _device?: { deviceType?: string; os?: string; browser?: string; ipHash?: string }) {
     const user = await this.findUserByIdentifier(dto.identifier);
     if (!user || !user.passwordHash) {
       throw this.invalidCredentials();
@@ -83,27 +111,13 @@ export class AuthService {
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
     if (!ok) throw this.invalidCredentials();
 
-    if (!user.emailVerified && !user.phoneVerified) {
-      await this.issueOtp(user.id, dto.identifier, 'login');
-      return { userId: user.id, requiresOtp: true };
-    }
-
-    // Phase 3: two-factor via emailed OTP.
-    if (user.twoFactorEnabled) {
-      await this.issueOtp(user.id, dto.identifier, OtpPurpose.two_factor_login);
-      const challengeToken = await this.jwt.signAsync(
-        { sub: user.id, role: user.role, type: '2fa' } satisfies JwtPayload,
-        { expiresIn: '5m' },
-      );
-      return { twoFactorRequired: true, challengeToken };
-    }
-
-    const tokens = await this.issueTokens(user.id, user.role, undefined, device);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-    return { ...tokens, user: this.toPublicUser(user) };
+    // Every login requires an emailed OTP — no exceptions, no trusted devices.
+    await this.issueOtp(user.id, user.email ?? dto.identifier, 'login');
+    return {
+      userId: user.id,
+      requiresOtp: true,
+      sentTo: user.email ? this.maskEmail(user.email) : undefined,
+    };
   }
 
   /** Phase 3: second step of 2FA login — verify the emailed code. */
@@ -135,7 +149,7 @@ export class AuthService {
     return { ...tokens, user: this.toPublicUser(user) };
   }
 
-  async verifyOtp(dto: VerifyOtpDto) {
+  async verifyOtp(dto: VerifyOtpDto, device?: { deviceType?: string; os?: string; browser?: string; ipHash?: string }) {
     const user = await this.findUserByIdentifier(dto.identifier);
     if (!user) {
       throw new AppError({
@@ -185,7 +199,7 @@ export class AuthService {
         where: { id: user.id },
         data: isEmail ? { emailVerified: true } : { phoneVerified: true },
       });
-      const tokens = await this.issueTokens(user.id, user.role);
+      const tokens = await this.issueTokens(user.id, user.role, undefined, device);
       return { ...tokens, user: this.toPublicUser(user) };
     }
 
@@ -404,7 +418,9 @@ export class AuthService {
   // --- helpers ---
 
   private async issueOtp(userId: string, destination: string, purpose: OtpPurpose) {
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    // Dev/testing override: use a fixed code when OTP_DEV_CODE is set (e.g. 123456).
+    const fixedCode = this.config.get<string>('OTP_DEV_CODE');
+    const code = fixedCode ? String(fixedCode) : String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.prisma.otpCode.deleteMany({ where: { userId, purpose } });
     await this.prisma.otpCode.create({
       data: {
@@ -504,6 +520,12 @@ export class AuthService {
     const candidate = `${base}${randomInt(0, 10000)}`;
     const exists = await this.prisma.creatorProfile.findUnique({ where: { handle: candidate } });
     return exists ? this.uniqueHandle(seed) : candidate;
+  }
+
+  private maskEmail(email: string): string {
+    const [name, domain] = email.split('@');
+    if (!domain) return 'your registered contact';
+    return `${name![0]}${'*'.repeat(Math.max(name!.length - 1, 1))}@${domain}`;
   }
 
   private invalidCredentials(): AppError {

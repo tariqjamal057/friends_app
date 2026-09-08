@@ -31,13 +31,21 @@
     dest: "{{ deploy_root }}/deploy/caddy/Caddyfile"
     mode: "0644"
 
-- name: Build and start the application stack
+- name: Build application images
+  ansible.builtin.command: >-
+    docker compose --project-directory {{ deploy_root }}/deploy
+    -f docker-compose.prod.yml build --pull
+  args:
+    chdir: "{{ deploy_root }}/deploy"
+  register: compose_build
+  changed_when: true
+
+- name: Start the application stack
   community.docker.docker_compose_v2:
     project_src: "{{ deploy_root }}/deploy"
     files:
       - docker-compose.prod.yml
     state: present
-    build: policy
     pull: always
     recreate: auto
     remove_orphans: true

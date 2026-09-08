@@ -80,6 +80,7 @@ export interface AdminPayoutRow {
   creatorName?: string | null;
   creatorHandle?: string | null;
   amountInr: number;
+  tokens?: number | null;
   status: PayoutStatus;
   reference?: string | null;
   period: string;
@@ -91,6 +92,7 @@ export interface AdminPayoutRow {
 export interface CreatePayoutRequest {
   creatorId: string;
   amountInr: number;
+  tokens?: number;
   period: string;
   notes?: string;
 }
@@ -126,7 +128,7 @@ export interface AdminCategoryRow {
 
 export interface AuditLogDto {
   id: string;
-  actorId: string;
+  actorId: string | null;
   actorName?: string | null;
   action: string;
   entityType: string;
@@ -157,6 +159,9 @@ export interface VerificationRequestRow {
   displayName: string;
   avatarUrl?: string | null;
   verificationStatus: VerificationStatus;
+  /** Uploaded government-ID document (served from the API's /uploads). */
+  idDocumentUrl?: string | null;
+  idDocumentUploadedAt?: string | null;
   documentUrl?: string | null;
   appliedAt?: string | null;
   categories: string[];

@@ -1,50 +1,37 @@
-import { useEffect } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Avatar, Button, ThemeToggle, useToast } from '@friend-live/ui';
+import { useEffect, useState } from 'react';
+import { Outlet, useNavigate } from 'react-router-dom';
+import { Bell, LogOut, Radio, RotateCcw } from 'lucide-react';
+import { ThemeToggle, useToast } from '@friend-live/ui';
 import { useAuth } from '../auth/AuthContext';
 import { useSocket } from '../lib/useSocket';
-
-const navGroups = [
-  {
-    label: 'Broadcast',
-    items: [
-      { to: '/', label: 'Broadcast center', icon: '◉' },
-      { to: '/go-live', label: 'Go live', icon: '◈' },
-      { to: '/streams', label: 'Streams', icon: '▣' },
-      { to: '/schedule', label: 'Schedule', icon: '□' },
-    ],
-  },
-  {
-    label: 'Audience',
-    items: [
-      { to: '/sessions', label: 'Sessions', icon: '◌' },
-      { to: '/memberships', label: 'Memberships', icon: '◇' },
-      { to: '/moderation', label: 'Moderation', icon: '⊙' },
-      { to: '/notifications', label: 'Notifications', icon: '▱' },
-    ],
-  },
-  {
-    label: 'Revenue',
-    items: [
-      { to: '/earnings', label: 'Earnings', icon: '¢' },
-      { to: '/settings/rates', label: 'Pricing', icon: '≡' },
-    ],
-  },
-  {
-    label: 'Profile',
-    items: [
-      { to: '/settings/profile', label: 'My details', icon: '◎' },
-      { to: '/onboarding', label: 'Verification', icon: '✓' },
-    ],
-  },
-];
+import { useGoLive } from '../lib/useGoLive';
+import { useApi } from '../lib/useApi';
+import { studioApi } from '../api/resources';
 
 export function StudioShell() {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const socket = useSocket();
   const { toast } = useToast();
+  const { goLive, starting } = useGoLive();
+  const { data: overview, setData: setOverview } = useApi(() => studioApi.overview());
+  const liveRoom = overview?.liveRoom ?? null;
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+
+  const toggleAvailability = async () => {
+    if (!overview || availabilityBusy) return;
+    const next = !overview.isAvailable;
+    setAvailabilityBusy(true);
+    setOverview((prev) => (prev ? { ...prev, isAvailable: next } : prev));
+    try {
+      await studioApi.setAvailability(next);
+    } catch (e) {
+      setOverview((prev) => (prev ? { ...prev, isAvailable: !next } : prev));
+      toast(e instanceof Error ? e.message : 'Could not update availability.', 'error');
+    } finally {
+      setAvailabilityBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onNotification = () => toast('New notification', 'info');
@@ -68,58 +55,44 @@ export function StudioShell() {
 
   return (
     <div className="studio-shell">
-      <aside className="studio-sidebar">
-        <div className="studio-sidebar__brand">
+      <header className="studio-topbar">
+        <div className="studio-topbar__brand">
           <span className="studio-brand-mark" aria-hidden="true">f</span>
           <span>creator studio</span>
         </div>
-        <div className="studio-sidebar__rule" />
-        <nav aria-label="Studio navigation" className="studio-nav">
-          {navGroups.map((group) => (
-            <div className="studio-nav__group" key={group.label}>
-              <p className="studio-nav__label">{group.label}</p>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) => `studio-nav__item${isActive ? ' is-active' : ''}`}
-                >
-                  <span className="studio-nav__icon" aria-hidden="true">{item.icon}</span>
-                  <span>{item.label}</span>
-                  {item.to === '/notifications' ? <span className="studio-nav__count">3</span> : null}
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="studio-sidebar__bottom">
-          <NavLink to="/settings/profile" className="studio-profile-mini">
-            <Avatar src={user?.avatarUrl} alt={user?.email ?? 'creator'} size={34} />
-            <span>
-              <strong>{user?.email?.split('@')[0] ?? 'Creator'}</strong>
-              <small>View profile</small>
-            </span>
-            <span aria-hidden="true">›</span>
-          </NavLink>
+        <div className="studio-topbar__actions">
+          <span className="studio-status"><i /> Studio online</span>
+          <button
+            type="button"
+            className={`studio-availability${overview?.isAvailable ? ' is-on' : ''}`}
+            onClick={() => void toggleAvailability()}
+            disabled={availabilityBusy}
+            aria-pressed={overview?.isAvailable ?? false}
+            title={overview?.isAvailable ? 'You are visible as Online' : 'Go Online without broadcasting'}
+          >
+            <i aria-hidden="true" />
+            <span>{overview?.isAvailable ? 'Online' : 'Offline'}</span>
+          </button>
+          <button
+            type="button"
+            className="studio-go-live"
+            onClick={() => void goLive()}
+            disabled={starting}
+            aria-busy={starting || undefined}
+          >
+            {liveRoom ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" /> : <Radio size={14} strokeWidth={2} aria-hidden="true" />}
+            <span>{starting ? 'Going live…' : liveRoom ? 'Return to room' : 'Go live'}</span>
+          </button>
+          <ThemeToggle includeSystem={false} />
+          <button type="button" className="studio-icon-button" aria-label="Notifications" onClick={() => navigate('/')}>
+            <Bell size={14} strokeWidth={1.8} />
+          </button>
+          <button type="button" className="studio-icon-button" aria-label="Log out" onClick={() => void handleLogout()}>
+            <LogOut size={14} strokeWidth={1.8} />
+          </button>
         </div>
-      </aside>
-      <div className="studio-main">
-        <header className="studio-topbar">
-          <div className="studio-breadcrumb">
-            <span className="studio-breadcrumb__dim">Studio</span>
-            <span aria-hidden="true">/</span>
-            <strong>{location.pathname === '/' ? 'Broadcast center' : location.pathname.split('/').filter(Boolean).pop()?.replace('-', ' ')}</strong>
-          </div>
-          <div className="studio-topbar__actions">
-            <span className="studio-status"><i /> Studio online</span>
-            <ThemeToggle includeSystem={false} />
-            <button type="button" className="studio-icon-button" aria-label="Help">?</button>
-            <Button variant="secondary" size="sm" onClick={handleLogout}>Log out</Button>
-          </div>
-        </header>
-        <main className="studio-content"><Outlet /></main>
-      </div>
+      </header>
+      <main className="studio-content"><Outlet /></main>
     </div>
   );
 }

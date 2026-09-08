@@ -148,6 +148,11 @@ export class StudioController {
     return this.studio.streams(user.id);
   }
 
+  @Put('availability')
+  setAvailability(@CurrentUser() user: AuthUser, @Body() body: { isAvailable: boolean }) {
+    return this.studio.setAvailability(user.id, Boolean(body?.isAvailable));
+  }
+
   @Put('profile')
   updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
     return this.studio.updateProfile(user.id, dto);
