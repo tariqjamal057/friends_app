@@ -98,6 +98,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-https://app.example.com,https://studio.example.com,https://admin.example.com}
       MEDIA_SERVICE_URL: ${MEDIA_SERVICE_URL:-http://media:3002}
       OTP_PROVIDER: ${OTP_PROVIDER:-console}
+      OTP_DEV_CODE: ${OTP_DEV_CODE:-}
       PAYMENT_ENABLED: ${PAYMENT_ENABLED:-false}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}

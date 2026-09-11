@@ -37,6 +37,8 @@ caddy_tls_mode: email
 
 # App feature flags (prod defaults per scope)
 otp_provider: console
+# Fixed dev OTP code (empty = random codes). Mirrors local apps/api/.env.
+otp_dev_code: "123456"
 payment_enabled: "false"
 
 # Optional standalone host-level postgres (bind-mounted to /home/<user>/db)
