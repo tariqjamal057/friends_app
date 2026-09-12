@@ -606,6 +606,114 @@ export class AdminService {
     return { ok: true };
   }
 
+  // --- Home sections (dynamic homepage layout) ---
+
+  async homeSections() {
+    const sections = await this.prisma.homeSection.findMany({
+      orderBy: { sortOrder: 'asc' },
+      include: {
+        category: { select: { name: true, slug: true } },
+        subcategory: { select: { name: true, slug: true } },
+      },
+    });
+    const creatorIds = [...new Set(sections.flatMap((s) => s.creatorIds))];
+    const creators = creatorIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: creatorIds } },
+          select: { id: true, displayName: true, avatarUrl: true, creatorProfile: { select: { handle: true, displayName: true } } },
+        })
+      : [];
+    const creatorMap = new Map(
+      creators.map((c) => [c.id, { id: c.id, handle: c.creatorProfile?.handle ?? null, displayName: c.creatorProfile?.displayName ?? c.displayName, avatarUrl: c.avatarUrl }]),
+    );
+    return sections.map((s) => ({
+      id: s.id,
+      title: s.title,
+      slug: s.slug,
+      type: s.type,
+      categoryId: s.categoryId,
+      categoryName: s.category?.name ?? null,
+      subcategoryId: s.subcategoryId,
+      subcategoryName: s.subcategory?.name ?? null,
+      creatorIds: s.creatorIds,
+      creators: s.creatorIds.map((id) => creatorMap.get(id)).filter(Boolean),
+      take: s.take,
+      sortOrder: s.sortOrder,
+      active: s.active,
+    }));
+  }
+
+  async createHomeSection(actorId: string, input: { title: string; slug?: string; type: string; categoryId?: string; subcategoryId?: string; creatorIds?: string[]; take?: number; sortOrder?: number; active?: boolean }, ip?: string) {
+    await this.validateSectionRefs(input);
+    const slug = input.slug ?? input.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (await this.prisma.homeSection.findUnique({ where: { slug } })) {
+      throw new AppError({ status: HttpStatus.CONFLICT, code: ErrorCode.CONFLICT, detail: 'A section with this slug already exists.' });
+    }
+    const max = (await this.prisma.homeSection.aggregate({ _max: { sortOrder: true } }))._max.sortOrder ?? 0;
+    const section = await this.prisma.homeSection.create({
+      data: {
+        title: input.title,
+        slug,
+        type: input.type as never,
+        categoryId: input.categoryId,
+        subcategoryId: input.subcategoryId,
+        creatorIds: input.creatorIds ?? [],
+        take: input.take ?? 12,
+        sortOrder: input.sortOrder ?? max + 1,
+        active: input.active ?? true,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_home_section', entityType: 'home_section', entityId: section.id, meta: input, ip });
+    return section;
+  }
+
+  async updateHomeSection(actorId: string, id: string, input: Partial<{ title: string; type: string; categoryId?: string | null; subcategoryId?: string | null; creatorIds: string[]; take: number; sortOrder: number; active: boolean }>, ip?: string) {
+    const existing = await this.prisma.homeSection.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.NOT_FOUND, detail: 'Section not found.' });
+    }
+    await this.validateSectionRefs({ type: input.type ?? existing.type, categoryId: input.categoryId ?? existing.categoryId, subcategoryId: input.subcategoryId ?? existing.subcategoryId });
+    const data: Record<string, unknown> = { ...input };
+    if (input.title) {
+      // Slug follows the title only when it was auto-derived.
+      if (existing.slug === existing.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')) {
+        data.slug = input.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      }
+    }
+    const section = await this.prisma.homeSection.update({ where: { id }, data });
+    await this.audit.log({ actorId, action: 'admin.update_home_section', entityType: 'home_section', entityId: id, meta: input, ip });
+    return section;
+  }
+
+  async deleteHomeSection(actorId: string, id: string, ip?: string) {
+    const section = await this.prisma.homeSection.delete({ where: { id } });
+    await this.audit.log({ actorId, action: 'admin.delete_home_section', entityType: 'home_section', entityId: id, meta: { slug: section.slug }, ip });
+    return { ok: true };
+  }
+
+  async reorderHomeSections(actorId: string, orderedIds: string[], ip?: string) {
+    await this.prisma.$transaction(
+      orderedIds.map((id, index) => this.prisma.homeSection.update({ where: { id }, data: { sortOrder: index + 1 } })),
+    );
+    await this.audit.log({ actorId, action: 'admin.reorder_home_sections', entityType: 'home_section', entityId: orderedIds.join(','), meta: { orderedIds }, ip });
+    return { ok: true };
+  }
+
+  private async validateSectionRefs(input: { type: string; categoryId?: string | null; subcategoryId?: string | null }) {
+    if (input.type === 'category' && !input.categoryId) {
+      throw new AppError({ status: HttpStatus.BAD_REQUEST, code: ErrorCode.VALIDATION_FAILED, detail: 'Category sections require a category.' });
+    }
+    if (input.type === 'subcategory' && !input.subcategoryId) {
+      throw new AppError({ status: HttpStatus.BAD_REQUEST, code: ErrorCode.VALIDATION_FAILED, detail: 'Subcategory sections require a subcategory.' });
+    }
+    if (input.categoryId && !(await this.prisma.category.findUnique({ where: { id: input.categoryId } }))) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.NOT_FOUND, detail: 'Category not found.' });
+    }
+    if (input.subcategoryId && !(await this.prisma.subcategory.findUnique({ where: { id: input.subcategoryId } }))) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.NOT_FOUND, detail: 'Subcategory not found.' });
+    }
+  }
+
   // --- Feature flags ---
 
   async flags(): Promise<FeatureFlagDto[]> {

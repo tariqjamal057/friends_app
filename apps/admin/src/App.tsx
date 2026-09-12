@@ -11,6 +11,7 @@ import { LiveMonitorPage } from './pages/LiveMonitorPage';
 import { FinancePage } from './pages/FinancePage';
 import { PackagesPage } from './pages/PackagesPage';
 import { CategoriesPage } from './pages/CategoriesPage';
+import { HomeSectionsPage } from './pages/HomeSectionsPage';
 import { TicketsPage } from './pages/TicketsPage';
 import { TicketDetailPage } from './pages/TicketDetailPage';
 import { AuditPage } from './pages/AuditPage';
@@ -31,6 +32,7 @@ export function App() {
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/packages" element={<PackagesPage />} />
           <Route path="/categories" element={<CategoriesPage />} />
+          <Route path="/home-sections" element={<HomeSectionsPage />} />
           <Route path="/tickets" element={<TicketsPage />} />
           <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
           <Route path="/audit" element={<AuditPage />} />

@@ -1,4 +1,4 @@
-import type { RoomStatus, RoomType } from '../enums';
+import type { HomeSectionType, RoomStatus, RoomType } from '../enums';
 import type { PublicUser } from './user';
 
 export interface Category {
@@ -58,4 +58,37 @@ export interface MediaToken {
   routerRtpCapabilities: unknown;
   producerTransportOptions?: unknown;
   consumerTransportOptions?: unknown;
+}
+
+// --- Dynamic homepage sections (admin-configured) ---
+
+export interface HomeSectionCreatorRef {
+  id: string;
+  handle?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface HomeSectionConfig {
+  id: string;
+  title: string;
+  slug: string;
+  type: HomeSectionType;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  subcategoryId?: string | null;
+  subcategoryName?: string | null;
+  creatorIds: string[];
+  creators?: HomeSectionCreatorRef[];
+  take: number;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface HomeSectionFeed {
+  id: string;
+  title: string;
+  slug: string;
+  type: HomeSectionType;
+  items: Room[];
 }

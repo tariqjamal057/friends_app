@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -212,6 +212,88 @@ class UpdateFlagDto {
   description?: string;
 }
 
+const SECTION_TYPES = ['top_viewed', 'recently_opened', 'recommendations', 'category', 'subcategory', 'models'] as const;
+
+class CreateHomeSectionDto {
+  @IsString()
+  @MinLength(2)
+  title!: string;
+
+  @IsOptional()
+  @IsString()
+  slug?: string;
+
+  @IsIn(SECTION_TYPES)
+  type!: (typeof SECTION_TYPES)[number];
+
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @IsOptional()
+  @IsString()
+  subcategoryId?: string;
+
+  @IsOptional()
+  creatorIds?: string[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(40)
+  take?: number;
+
+  @IsOptional()
+  @IsInt()
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+class UpdateHomeSectionDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  title?: string;
+
+  @IsOptional()
+  @IsIn(SECTION_TYPES)
+  type?: (typeof SECTION_TYPES)[number];
+
+  @IsOptional()
+  @IsString()
+  categoryId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  subcategoryId?: string | null;
+
+  @IsOptional()
+  creatorIds?: string[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(40)
+  take?: number;
+
+  @IsOptional()
+  @IsInt()
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+class ReorderHomeSectionsDto {
+  @IsArray()
+  @IsString({ each: true })
+  orderedIds!: string[];
+}
+
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class AdminController {
@@ -416,14 +498,48 @@ export class AdminController {
     return this.admin.deleteSubcategory(user.id, id, req.ip);
   }
 
+  // --- Home sections (dynamic homepage layout) ---
+  @Get('sections')
+  @Roles('admin', 'moderator')
+  homeSections() {
+    return this.admin.homeSections();
+  }
+
+  @Post('sections')
+  @Roles('admin')
+  createHomeSection(@CurrentUser() user: AuthUser, @Body() dto: CreateHomeSectionDto, @Req() req: Request) {
+    return this.admin.createHomeSection(user.id, dto, req.ip);
+  }
+
+  @Patch('sections/:id')
+  @Roles('admin')
+  updateHomeSection(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateHomeSectionDto,
+    @Req() req: Request,
+  ) {
+    return this.admin.updateHomeSection(user.id, id, dto, req.ip);
+  }
+
+  @Delete('sections/:id')
+  @Roles('admin')
+  deleteHomeSection(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.admin.deleteHomeSection(user.id, id, req.ip);
+  }
+
+  @Post('sections/reorder')
+  @Roles('admin')
+  reorderHomeSections(@CurrentUser() user: AuthUser, @Body() dto: ReorderHomeSectionsDto, @Req() req: Request) {
+    return this.admin.reorderHomeSections(user.id, dto.orderedIds, req.ip);
+  }
+
   // --- Feature flags ---
   @Get('flags')
   @Roles('admin')
   flags() {
     return this.admin.flags();
-  }
-
-  @Put('flags/:key')
+  }  @Put('flags/:key')
   @Roles('admin')
   updateFlag(
     @CurrentUser() user: AuthUser,

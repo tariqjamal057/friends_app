@@ -84,8 +84,10 @@ interface RoomState {
 async function main() {
   const worker = await createWorker({
     logLevel: 'warn',
-    rtcMinPort: 10000,
-    rtcMaxPort: 10100,
+    // WebRTC transports each hold a UDP port for their lifetime; dev reloads
+    // and reconnects churn through them fast, so default to a wide range.
+    rtcMinPort: Number(process.env.RTC_MIN_PORT ?? 40000),
+    rtcMaxPort: Number(process.env.RTC_MAX_PORT ?? 49999),
   });
 
   const rooms = new Map<string, RoomState>();

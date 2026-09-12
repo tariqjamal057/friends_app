@@ -6,15 +6,7 @@ export interface ActiveDiscoverFilters {
   subcategory?: string;
   sort: string;
   language?: string;
-  maxPrice?: number;
   live: boolean;
-  country?: string;
-  ageGroup?: string;
-  ethnicity?: string;
-  bodyType?: string;
-  hairColor?: string;
-  privateShows?: boolean;
-  popular?: boolean;
 }
 
 export const DEFAULT_DISCOVER_FILTERS: ActiveDiscoverFilters = {
@@ -33,60 +25,8 @@ function hasActive(f: ActiveDiscoverFilters): boolean {
     f.category ||
       f.subcategory ||
       f.language ||
-      f.maxPrice !== undefined ||
       f.live ||
-      f.country ||
-      f.ageGroup ||
-      f.ethnicity ||
-      f.bodyType ||
-      f.hairColor ||
-      f.privateShows ||
-      f.popular ||
       (f.sort && f.sort !== DEFAULT_DISCOVER_FILTERS.sort),
-  );
-}
-
-interface FacetOption {
-  value: string;
-  label: string;
-  count: number;
-}
-
-function FacetGroup({
-  label,
-  options,
-  activeValue,
-  onPick,
-}: {
-  label: string;
-  options: FacetOption[];
-  activeValue?: string;
-  onPick: (value: string) => void;
-}) {
-  if (options.length === 0) return null;
-  return (
-    <div className="fl-cat-group">
-      <button
-        type="button"
-        className={`fl-cat${activeValue ? ' is-active' : ''}`}
-        aria-expanded="true"
-      >
-        <span className="fl-cat__name">{label}</span>
-      </button>
-      <div className="fl-subcats">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            className={`fl-subcat${activeValue === o.value ? ' is-active' : ''}`}
-            onClick={() => onPick(o.value)}
-          >
-            <span className="fl-subcat__name">{o.label}</span>
-            <span className="fl-subcat__count">{o.count}</span>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -114,12 +54,6 @@ export function FilterSidebar({ meta, active, onChange }: FilterSidebarProps) {
     }
     onChange({ ...active, category: catSlug, subcategory: subSlug });
   };
-
-  const pickFacet = (key: 'country' | 'ageGroup' | 'ethnicity' | 'bodyType' | 'hairColor', value: string) => {
-    onChange({ ...active, [key]: active[key] === value ? undefined : value });
-  };
-
-  const specials = meta?.specials;
 
   return (
     <div className="fl-sidebar">
@@ -179,88 +113,6 @@ export function FilterSidebar({ meta, active, onChange }: FilterSidebarProps) {
               {lang}
             </button>
           ))}
-        </section>
-      ) : null}
-
-      {specials ? (
-        <section className="fl-sidebar__section">
-          <h3 className="fl-sidebar__label">Specials</h3>
-          <FacetGroup
-            label="Specials (Country)"
-            options={specials.country}
-            activeValue={active.country}
-            onPick={(v) => pickFacet('country', v)}
-          />
-          <FacetGroup
-            label="Age"
-            options={specials.ageGroup}
-            activeValue={active.ageGroup}
-            onPick={(v) => pickFacet('ageGroup', v)}
-          />
-          <FacetGroup
-            label="Ethnicity"
-            options={specials.ethnicity}
-            activeValue={active.ethnicity}
-            onPick={(v) => pickFacet('ethnicity', v)}
-          />
-          <FacetGroup
-            label="Body Type"
-            options={specials.bodyType}
-            activeValue={active.bodyType}
-            onPick={(v) => pickFacet('bodyType', v)}
-          />
-          <FacetGroup
-            label="Hair"
-            options={specials.hairColor}
-            activeValue={active.hairColor}
-            onPick={(v) => pickFacet('hairColor', v)}
-          />
-          <button
-            type="button"
-            role="switch"
-            aria-checked={active.privateShows}
-            className={`fl-filter-opt${active.privateShows ? ' is-active' : ''}`}
-            onClick={() => onChange({ ...active, privateShows: !active.privateShows })}
-          >
-            <span className={`fl-switch${active.privateShows ? ' is-on' : ''}`} aria-hidden="true" />
-            Private Shows{specials.privateShows.count ? ` · ${specials.privateShows.count}` : ''}
-          </button>
-          <button
-            type="button"
-            className={`fl-filter-opt${active.popular ? ' is-active' : ''}`}
-            onClick={() => onChange({ ...active, popular: !active.popular })}
-          >
-            Popular{specials.popular.count ? ` · ${specials.popular.count}` : ''}
-          </button>
-        </section>
-      ) : null}
-
-      {meta ? (
-        <section className="fl-sidebar__section">
-          <h3 className="fl-sidebar__label">Max price</h3>
-          <div className="fl-price">
-            <input
-              type="range"
-              className="fl-price__range"
-              min={meta.priceRange.min}
-              max={meta.priceRange.max}
-              step={10}
-              value={active.maxPrice ?? meta.priceRange.max}
-              onChange={(e) =>
-                onChange({
-                  ...active,
-                  maxPrice:
-                    Number(e.target.value) >= meta.priceRange.max ? undefined : Number(e.target.value),
-                })
-              }
-              aria-label="Maximum token price"
-            />
-            <span className="fl-price__value fl-num">
-              {active.maxPrice !== undefined
-                ? `≤ ${active.maxPrice} tokens`
-                : `${meta.priceRange.min}–${meta.priceRange.max} tokens`}
-            </span>
-          </div>
         </section>
       ) : null}
 

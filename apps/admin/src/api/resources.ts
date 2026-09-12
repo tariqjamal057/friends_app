@@ -8,6 +8,8 @@ import type {
   AnalyticsSummary,
   AuditLogDto,
   FeatureFlagDto,
+  HomeSectionConfig,
+  HomeSectionType,
   ModerationActionDto,
   Page,
   PayoutStatus,
@@ -30,11 +32,28 @@ export interface AuthTokens {
   user: PublicUser;
 }
 
+export interface LoginOtpRequired {
+  userId: string;
+  requiresOtp: true;
+  sentTo?: string;
+}
+
 export const authApi = {
-  async login(identifier: string, password: string): Promise<AuthTokens> {
-    const res = await api.post<AuthTokens>('/auth/login', { identifier, password });
+  async login(identifier: string, password: string): Promise<AuthTokens | LoginOtpRequired> {
+    const res = await api.post<AuthTokens & Partial<LoginOtpRequired>>('/auth/login', { identifier, password });
+    if (res.requiresOtp) {
+      return { userId: res.userId!, requiresOtp: true, sentTo: res.sentTo };
+    }
     tokenStore.set(res.accessToken, res.refreshToken);
     return res;
+  },
+  async verifyOtp(input: { identifier: string; otp: string; purpose: 'register' | 'login' | 'reset' }): Promise<AuthTokens> {
+    const res = await api.post<AuthTokens>('/auth/verify-otp', input);
+    tokenStore.set(res.accessToken, res.refreshToken);
+    return res;
+  },
+  async resendOtp(input: { identifier: string; purpose: 'register' | 'login' | 'reset' }) {
+    return api.post<{ ok: boolean }>('/auth/resend-otp', input);
   },
   async me(): Promise<PublicUser> {
     return api.get('/users/me');
@@ -120,6 +139,33 @@ export const adminApi = {
   updateSubcategory: (id: string, input: Partial<{ name: string; active: boolean; sortOrder: number }>) =>
     api.patch(`/admin/subcategories/${id}`, input),
   deleteSubcategory: (id: string) => api.delete<{ ok: boolean }>(`/admin/subcategories/${id}`),
+
+  // Home sections (dynamic homepage layout)
+  homeSections: () => api.get<HomeSectionConfig[]>('/admin/sections'),
+  createHomeSection: (input: {
+    title: string;
+    type: HomeSectionType;
+    categoryId?: string;
+    subcategoryId?: string;
+    creatorIds?: string[];
+    take?: number;
+    active?: boolean;
+  }) => api.post<HomeSectionConfig>('/admin/sections', input),
+  updateHomeSection: (
+    id: string,
+    input: Partial<{
+      title: string;
+      type: HomeSectionType;
+      categoryId?: string | null;
+      subcategoryId?: string | null;
+      creatorIds: string[];
+      take: number;
+      active: boolean;
+    }>,
+  ) => api.patch<HomeSectionConfig>(`/admin/sections/${id}`, input),
+  deleteHomeSection: (id: string) => api.delete<{ ok: boolean }>(`/admin/sections/${id}`),
+  reorderHomeSections: (orderedIds: string[]) =>
+    api.post<{ ok: boolean }>('/admin/sections/reorder', { orderedIds }),
 
   // Tickets
   tickets: (status?: string, cursor?: string) =>

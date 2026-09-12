@@ -252,3 +252,15 @@ export const CallBookingStatus = {
   refunded: 'refunded',
 } as const;
 export type CallBookingStatus = (typeof CallBookingStatus)[keyof typeof CallBookingStatus];
+
+// --- Homepage sections ---
+
+export const HomeSectionType = {
+  top_viewed: 'top_viewed',
+  recently_opened: 'recently_opened',
+  recommendations: 'recommendations',
+  category: 'category',
+  subcategory: 'subcategory',
+  models: 'models',
+} as const;
+export type HomeSectionType = (typeof HomeSectionType)[keyof typeof HomeSectionType];

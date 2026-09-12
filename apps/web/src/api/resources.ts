@@ -2,6 +2,7 @@ import type {
   Category,
   CategoryNode,
   CreatorProfile,
+  HomeSectionFeed,
   Page,
   PublicUser,
   Room,
@@ -227,10 +228,21 @@ export const supportApi = {
   reply: (id: string, message: string) => api.post<SupportMessageDto>(`/support/tickets/${id}/messages`, { message }),
 };
 
+export const homeSectionsApi = {
+  all: (params: { category?: string; language?: string; live?: boolean; sort?: string } = {}) =>
+    api.get<{ sections: HomeSectionFeed[] }>('/discover/sections', {
+      ...(params.category ? { category: params.category } : {}),
+      ...(params.language ? { language: params.language } : {}),
+      ...(params.live ? { live: 'true' } : {}),
+      ...(params.sort ? { sort: params.sort } : {}),
+    }),
+};
+
 export const discoveryApi = {
   liveNow: () => api.get<{ items: Room[] }>('/streams/live-now'),
   trending: () => api.get<{ items: Room[] }>('/trending'),
-  recommendations: () => api.get<{ items: Room[] }>('/recommendations'),
+  recommendations: (exclude?: string) =>
+    api.get<{ items: Room[] }>('/recommendations', { exclude }),
   recommendedCreators: () => api.get<{ items: CreatorProfile[] }>('/recommendations/creators'),
   categoryStreams: (slug: string, sort?: string) =>
     api.get<{
@@ -246,7 +258,7 @@ export const discoveryApi = {
         avatarUrl?: string | null;
       }>;
     }>(`/categories/${slug}/streams`, sort ? { sort } : undefined),
-  filters: () =>
+  filters: (category?: string) =>
     api.get<{
       categories: Array<{ id: string; name: string; slug: string; icon?: string | null; accentColor?: string | null; subcategories: Array<{ id: string; name: string; slug: string }> }>;
       languages: string[];
@@ -261,7 +273,7 @@ export const discoveryApi = {
         privateShows: { count: number };
         popular: { count: number };
       };
-    }>('/search/filters'),
+    }>('/search/filters', { category }),
 };
 
 export type DiscoveryFilters = Awaited<ReturnType<typeof discoveryApi.filters>>;

@@ -12,6 +12,7 @@ import {
 import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { StreamsService } from './streams.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthUser } from '../auth/auth.types';
 import type { RoomType } from '@friend-live/contracts';
@@ -116,6 +117,22 @@ export class StreamsController {
 
   // --- Phase 3: discovery ---
 
+  @Get('discover/sections')
+  @UseGuards(OptionalJwtAuthGuard)
+  homeSections(
+    @CurrentUser() user?: AuthUser,
+    @Query('category') category?: string,
+    @Query('language') language?: string,
+    @Query('live') live?: string,
+    @Query('sort') sort?: string,
+  ) {
+    return this.streams.homeSections(category || undefined, user?.id, {
+      language: language || undefined,
+      live: live === 'true' || live === '1',
+      sort: sort || undefined,
+    });
+  }
+
   @Get('streams/live-now')
   @UseGuards(JwtAuthGuard)
   liveNow(@CurrentUser() user: AuthUser) {
@@ -129,8 +146,8 @@ export class StreamsController {
 
   @Get('recommendations')
   @UseGuards(JwtAuthGuard)
-  recommendations(@CurrentUser() user: AuthUser) {
-    return this.streams.recommendations(user.id);
+  recommendations(@CurrentUser() user: AuthUser, @Query('exclude') exclude?: string) {
+    return this.streams.recommendations(user.id, exclude);
   }
 
   @Get('recommendations/creators')
@@ -145,8 +162,8 @@ export class StreamsController {
   }
 
   @Get('search/filters')
-  searchFilters() {
-    return this.streams.searchFilters();
+  searchFilters(@Query('category') category?: string) {
+    return this.streams.searchFilters(category);
   }
 
   @Get('search')

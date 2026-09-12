@@ -57,10 +57,11 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
   const pendingProducersRef = useRef<string[]>([]);
   // Everything owned by the current connection generation; torn down
   // wholesale on reconnect so consumers/transports never leak.
-  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null }>({
+  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] }>({
     transports: [],
     consumers: [],
     stream: null,
+    tracks: [],
   });
 
   useEffect(() => {
@@ -77,7 +78,12 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
       gen.consumers = [];
       for (const t of gen.transports) t.close();
       gen.transports = [];
-      gen.stream?.getTracks().forEach((t) => t.stop());
+      for (const t of gen.tracks) {
+        t.onunmute = null;
+        t.onmute = null;
+        t.stop();
+      }
+      gen.tracks = [];
       gen.stream = null;
       if (videoRef.current) videoRef.current.srcObject = null;
       pendingProducersRef.current = [];
@@ -314,7 +320,7 @@ async function consumeProducer(
   videoRef: React.RefObject<HTMLVideoElement>,
   roomId: string,
   producerId: string,
-  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null },
+  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
   disposedRef: { current: boolean },
 ) {
   try {
@@ -343,13 +349,54 @@ async function consumeProducer(
     const consumer = await transport.consume(consumerParams);
     gen.consumers.push(consumer);
 
-    if (!gen.stream) {
-      gen.stream = new MediaStream();
-      if (videoRef.current) videoRef.current.srcObject = gen.stream;
-    }
-    gen.stream.addTrack(consumer.track);
-    if (videoRef.current) videoRef.current.play().catch(() => undefined);
+    // Track arbitration: rather than piling every consumer track into one
+    // MediaStream (zombie first-track trap — see rebuildDisplayStream), keep
+    // the pool and attach exactly one live track per kind to the element.
+    const track = consumer.track;
+    gen.tracks.push(track);
+    const rerender = () => rebuildDisplayStream(gen, videoRef);
+    track.onunmute = rerender;
+    track.onmute = rerender;
+    rerender();
   } catch (e) {
     console.error('consume failed', e);
   }
+}
+
+/**
+ * The media room can hold several producers per kind — a creator reconnecting
+ * in dev (React StrictMode double-publish) or after an unfinished previous
+ * session leaves zombie producers behind. Chromium only renders the FIRST
+ * video track of the MediaStream attached to a <video> element, so if a stale
+ * track lands first the frame stays black forever. Consumers collect the
+ * whole track pool; the display stream is rebuilt from the live (RTP-flowing)
+ * track of each kind whenever tracks transition.
+ */
+function rebuildDisplayStream(
+  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
+  videoRef: React.RefObject<HTMLVideoElement>,
+) {
+  const video = videoRef.current;
+  if (!video) return;
+  const pick = (kind: 'audio' | 'video'): MediaStreamTrack | null => {
+    const live = gen.tracks.filter((t) => t.kind === kind && t.readyState === 'live');
+    if (live.length === 0) return null;
+    return live.find((t) => !t.muted) ?? live[0]!;
+  };
+  const chosen: MediaStreamTrack[] = [];
+  const audio = pick('audio');
+  if (audio) chosen.push(audio);
+  const vid = pick('video');
+  if (vid) chosen.push(vid);
+  if (
+    gen.stream &&
+    gen.stream.getTracks().length === chosen.length &&
+    gen.stream.getTracks().every((t) => chosen.includes(t))
+  ) {
+    return;
+  }
+  const next = new MediaStream(chosen);
+  gen.stream = next;
+  video.srcObject = next;
+  void video.play().catch(() => undefined);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Maximize, Volume2, VolumeX } from 'lucide-react';
+import { Gift as GiftIcon, SendHorizontal, Smile } from 'lucide-react';
 import {
   Button,
   ChatMessage,
@@ -18,16 +18,19 @@ import {
 } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
 import type { Room } from '@friend-live/contracts';
-import { giftsApi, reportsApi, streamsApi, usersApi, sessionsApi } from '../api/resources';
+import { discoveryApi, giftsApi, reportsApi, streamsApi, usersApi, sessionsApi } from '../api/resources';
 import { useApi } from '../lib/useApi';
 import { useLiveRoom } from '../lib/useLiveRoom';
 import { useWallet } from '../lib/useWallet';
 import { useAuth } from '../auth/AuthContext';
+import { VideoControls } from '../components/VideoControls';
+import { LiveRoomCard } from '../components/LiveRoomCard';
 
 export function LiveRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { data: room, loading, error, refetch } = useApi(() => streamsApi.get(roomId!), [roomId]);
   const {
@@ -68,6 +71,7 @@ export function LiveRoomPage() {
   const [giftsOpen, setGiftsOpen] = useState(false);
   const [sendingGift, setSendingGift] = useState<string | null>(null);
   const { data: giftCatalog } = useApi(() => giftsApi.catalog(), []);
+  const related = useApi(() => discoveryApi.recommendations(room?.creatorId ?? undefined), [room?.creatorId]);
 
   // Media is only ever mounted while the public stream is actually live:
   // private engagements and pauses show a status card instead of video.
@@ -246,10 +250,10 @@ export function LiveRoomPage() {
           </div>
 
           <div className="fl-live-room__media">
-            <div style={{ position: 'relative' }}>
+            <div ref={stageRef} className="fl-live-room__stage">
           <LiveRoomShell state={state} title={room.title} viewerCount={viewerCount}>
             {mediaVisible ? (
-              <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : null}
           </LiveRoomShell>
               <div className="fl-tip-overlay" aria-live="polite">
@@ -271,16 +275,7 @@ export function LiveRoomPage() {
                   </span>
                 ))}
               </div>
-              {mediaVisible ? (
-                <div className="fl-live-room__media-controls">
-                  <IconButton label={muted ? 'Unmute' : 'Mute'} active={!muted} onClick={toggleMute}>
-                    {muted ? <VolumeX size={15} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={15} strokeWidth={2} aria-hidden="true" />}
-                  </IconButton>
-                  <IconButton label="Fullscreen" onClick={() => videoRef.current?.requestFullscreen?.()}>
-                    <Maximize size={15} strokeWidth={2} aria-hidden="true" />
-                  </IconButton>
-                </div>
-              ) : null}
+              {mediaVisible ? <VideoControls videoRef={videoRef} containerRef={stageRef} muted={muted} onToggleMute={toggleMute} /> : null}
           {creatorMode !== 'live' ? (
             <div
               style={{
@@ -357,6 +352,15 @@ export function LiveRoomPage() {
               ) : null}
             </div>
           </div>
+
+          <section className="fl-live-room__related" aria-label="Related live streams">
+            <h2 className="fl-eyebrow">Related cams</h2>
+            <div className="fl-live-room__related-grid">
+              {(related.data?.items ?? []).map((r) => (
+                <LiveRoomCard key={r.id} room={r} compact onClick={() => navigate(`/live/${r.id}`)} />
+              ))}
+            </div>
+          </section>
         </section>
 
         <aside className="fl-live-room__chat-column">
@@ -424,8 +428,12 @@ export function LiveRoomPage() {
             )}
             </div>
             <div className="fl-live-room__chat-composer">
-            <Button size="sm" variant="secondary" aria-label="Add emoji" onClick={() => setDraft((value) => `${value} :)`)}>Emoji</Button>
-            <Button size="sm" variant="secondary" aria-label="Send a tip" onClick={() => setGiftsOpen(true)}>🎁 Tip</Button>
+            <IconButton label="Add emoji" onClick={() => setDraft((value) => `${value} :)`)}>
+              <Smile size={16} strokeWidth={2} aria-hidden="true" />
+            </IconButton>
+            <IconButton label="Send a tip" onClick={() => setGiftsOpen(true)}>
+              <GiftIcon size={16} strokeWidth={2} aria-hidden="true" />
+            </IconButton>
             <input
               className="fl-input"
               aria-label="Public message"
@@ -436,7 +444,9 @@ export function LiveRoomPage() {
                 if (e.key === 'Enter') submitMessage();
               }}
             />
-            <Button size="sm" onClick={submitMessage} disabled={!draft.trim()}>Send</Button>
+            <IconButton label="Send message" active={Boolean(draft.trim())} onClick={submitMessage}>
+              <SendHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+            </IconButton>
             </div>
           </div>
           <div className="fl-live-room__safety-note">

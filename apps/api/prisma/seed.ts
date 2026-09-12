@@ -168,6 +168,20 @@ async function main() {
     });
   }
 
+  // Default dynamic homepage sections (admin can reorder/edit/delete these).
+  const DEFAULT_SECTIONS: Array<{ title: string; slug: string; type: 'top_viewed' | 'recently_opened' | 'recommendations'; sortOrder: number }> = [
+    { title: 'Top Viewed', slug: 'top-viewed', type: 'top_viewed', sortOrder: 1 },
+    { title: 'App Recommendation', slug: 'app-recommendation', type: 'recommendations', sortOrder: 2 },
+    { title: 'Recently Opened', slug: 'recently-opened', type: 'recently_opened', sortOrder: 3 },
+  ];
+  for (const section of DEFAULT_SECTIONS) {
+    await prisma.homeSection.upsert({
+      where: { slug: section.slug },
+      update: { title: section.title, sortOrder: section.sortOrder },
+      create: { ...section, take: 12, active: true },
+    });
+  }
+
   for (const gift of GIFT_CATALOG) {
     await prisma.giftCatalog.upsert({
       where: { id: gift.name.toLowerCase() },

@@ -11,6 +11,7 @@ const NAV: Array<{ to: string; label: string; roles: string[] }> = [
   { to: '/finance', label: 'Finance', roles: ['admin'] },
   { to: '/packages', label: 'Packages', roles: ['admin'] },
   { to: '/categories', label: 'Categories', roles: ['admin'] },
+  { to: '/home-sections', label: 'Home sections', roles: ['admin'] },
   { to: '/tickets', label: 'Tickets', roles: ['admin', 'support'] },
   { to: '/audit', label: 'Audit logs', roles: ['admin'] },
   { to: '/settings', label: 'Settings', roles: ['admin'] },

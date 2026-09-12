@@ -350,13 +350,15 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cold-start friendly recommendations for the signed-in viewer. */
-  async recommendations(viewerId?: string) {
+  async recommendations(viewerId?: string, excludeCreatorId?: string) {
     const liveRooms = await this.prisma.room.findMany({
       where: { status: 'live', type: 'public' },
       include: ROOM_INCLUDE,
       orderBy: { currentParticipants: 'desc' },
       take: 30,
     });
+
+    const pool = excludeCreatorId ? liveRooms.filter((r) => r.creatorId !== excludeCreatorId) : liveRooms;
 
     if (viewerId) {
       const [follows, blocked] = await Promise.all([
@@ -365,13 +367,128 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       ]);
       const followedCreatorIds = follows.map((f) => f.creatorId);
       const hidden = new Set(blocked.map((b) => b.blockedId));
-      const visible = liveRooms.filter((r) => !hidden.has(r.creatorId));
+      const visible = pool.filter((r) => !hidden.has(r.creatorId));
       const fromFollows = visible.filter((r) => followedCreatorIds.includes(r.creatorId));
       const rest = visible.filter((r) => !followedCreatorIds.includes(r.creatorId));
       return { items: [...fromFollows, ...rest].slice(0, 20).map((r) => this.serialize(r)) };
     }
 
-    return { items: liveRooms.slice(0, 20).map((r) => this.serialize(r)) };
+    return { items: pool.slice(0, 20).map((r) => this.serialize(r)) };
+  }
+
+  /**
+   * Dynamic homepage feed. Sections are admin-configured (HomeSection rows,
+   * ordered by sortOrder); `categorySlug` is the top tab the viewer picked —
+   * constant sections (top_viewed / recently_opened / recommendations) get
+   * filtered to that tab, scoped sections only render when they belong to it.
+   * Sidebar filters (language / live / sort) apply to every section.
+   */
+  async homeSections(
+    categorySlug?: string,
+    viewerId?: string,
+    opts: { language?: string; live?: boolean; sort?: string } = {},
+  ) {
+    const sections = await this.prisma.homeSection.findMany({
+      where: { active: true },
+      orderBy: { sortOrder: 'asc' },
+      include: { category: true, subcategory: true },
+    });
+
+    let tabCategory: { id: string; slug: string } | null = null;
+    if (categorySlug) {
+      const cat = await this.prisma.category.findUnique({ where: { slug: categorySlug } });
+      if (cat) tabCategory = { id: cat.id, slug: cat.slug };
+    }
+
+    const blocked = viewerId
+      ? new Set(
+          (await this.prisma.block.findMany({ where: { blockerId: viewerId }, select: { blockedId: true } })).map(
+            (b) => b.blockedId,
+          ),
+        )
+      : new Set<string>();
+
+    const SCOPED = new Set(['category', 'subcategory', 'models']);
+    type SerializedRoom = ReturnType<StreamsService['serialize']>;
+    const out: Array<{ id: string; title: string; slug: string; type: string; items: SerializedRoom[] }> = [];
+
+    for (const section of sections) {
+      // A scoped section belongs to a specific tab — skip it under other tabs.
+      if (SCOPED.has(section.type) && tabCategory && section.categoryId !== tabCategory.id) continue;
+
+      const where: Prisma.RoomWhereInput = {
+        type: 'public',
+        status: opts.live ? 'live' : { in: ['live', 'paused'] },
+      };
+
+      if (opts.language) {
+        where.creator = { creatorProfile: { languages: { has: opts.language } } };
+      }
+
+      if (section.type === 'category' && section.categoryId) {
+        const cat = section.category;
+        if (cat) {
+          where.OR = [{ categoryId: section.categoryId }, { creator: { creatorProfile: { categories: { has: cat.slug } } } }];
+        } else {
+          where.categoryId = section.categoryId;
+        }
+      } else if (section.type === 'subcategory' && section.subcategoryId) {
+        const sub = section.subcategory;
+        if (sub) {
+          where.OR = [
+            { subcategoryId: section.subcategoryId },
+            { creator: { creatorProfile: { subcategories: { has: sub.slug } } } },
+          ];
+        } else {
+          where.subcategoryId = section.subcategoryId;
+        }
+      } else if (section.type === 'models' && section.creatorIds.length > 0) {
+        where.creatorId = { in: section.creatorIds };
+      } else if (tabCategory) {
+        // Constant sections honour the selected tab.
+        where.OR = [
+          { categoryId: tabCategory.id },
+          { creator: { creatorProfile: { categories: { has: tabCategory.slug } } } },
+        ];
+      }
+
+      let items: SerializedRoom[];
+      if (section.type === 'recommendations') {
+        const rec = await this.recommendations(viewerId);
+        items = rec.items;
+        if (tabCategory) {
+          items = items.filter((r) => r.categoryId === tabCategory!.id);
+        }
+      } else {
+        // top_viewed / recently_opened have intrinsic ordering; other sections
+        // honour the sidebar sort (default: viewers).
+        const orderBy: Prisma.RoomOrderByWithRelationInput[] =
+          section.type === 'top_viewed'
+            ? [{ viewCount: 'desc' }]
+            : section.type === 'recently_opened'
+              ? [{ lastOpenedAt: 'desc' }]
+              : opts.sort === 'newest'
+                ? [{ startedAt: 'desc' }]
+                : opts.sort === 'price_low'
+                  ? [{ priceTokens: 'asc' }]
+                  : opts.sort === 'price_high'
+                    ? [{ priceTokens: 'desc' }]
+                    : [{ currentParticipants: 'desc' }];
+        const rooms = await this.prisma.room.findMany({
+          where,
+          orderBy,
+          take: Math.min(Math.max(section.take, 1), 40),
+          include: ROOM_INCLUDE,
+        });
+        items = rooms.map((r) => this.serialize(r));
+      }
+
+      items = items.filter((r) => !blocked.has(r.creatorId));
+      if (items.length === 0) continue;
+      out.push({ id: section.id, title: section.title, slug: section.slug, type: section.type, items });
+    }
+
+    return { sections: out };
   }
 
   async recommendedCreators(viewerId?: string) {
@@ -486,7 +603,11 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async searchFilters() {
+  async searchFilters(categorySlug?: string) {
+    const profileWhere: Prisma.CreatorProfileWhereInput = { presence: { in: ['live', 'private_group', 'one_to_one'] } };
+    if (categorySlug) {
+      profileWhere.AND = [{ categories: { has: categorySlug } }];
+    }
     const [categories, subs, profiles] = await Promise.all([
       this.prisma.category.findMany({ where: { active: true }, orderBy: { sortOrder: 'asc' } }),
       this.prisma.subcategory.findMany({
@@ -504,7 +625,7 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
           privateShows: true,
           popular: true,
         },
-        where: { presence: { in: ['live', 'private_group', 'one_to_one'] } },
+        where: profileWhere,
       }),
     ]);
     const languages = [...new Set(profiles.flatMap((p) => p.languages))].filter(Boolean).sort();
@@ -1191,10 +1312,23 @@ export class StreamsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    const existing = await this.prisma.roomParticipant.findUnique({
+      where: { roomId_userId: { roomId: id, userId } },
+      select: { leftAt: true },
+    });
     const participant = await this.prisma.roomParticipant.upsert({
       where: { roomId_userId: { roomId: id, userId } },
       update: { leftAt: null, joinedAt: new Date() },
       create: { roomId: id, userId, role: 'viewer' },
+    });
+    // Each (re)join session counts as one view; lastOpenedAt always refreshes
+    // so "Recently opened" reflects the latest visit.
+    await this.prisma.room.update({
+      where: { id },
+      data: {
+        ...( !existing || existing.leftAt !== null ? { viewCount: { increment: 1 } } : {}),
+        lastOpenedAt: new Date(),
+      },
     });
     // Viewer counts are owned exclusively by the gateway's socket recount;
     // no parallel Redis counter here.
