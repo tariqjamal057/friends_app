@@ -19,8 +19,10 @@ export interface BroadcastContextValue {
   error: string | null;
   viewerCount: number;
   messages: Message[];
-  previewRef: React.RefObject<HTMLVideoElement>;
-  remoteRef: React.RefObject<HTMLVideoElement>;
+  /** Local camera preview stream for self-view tiles. */
+  previewStream: MediaStream | null;
+  /** Remote display stream (when consuming another room's media). */
+  remoteStream: MediaStream | null;
   activeRoomId: string | null;
   isPaused: boolean;
   switching: boolean;
@@ -52,9 +54,9 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
   const [groupJoined, setGroupJoined] = useState<GroupJoined | null>(null);
   const [micEnabled, setMicEnabled] = useState(true);
   const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
-  const previewRef = useRef<HTMLVideoElement>(null);
-  const remoteRef = useRef<HTMLVideoElement>(null);
   const deviceRef = useRef<Device | null>(null);
   const sendTransportRef = useRef<msTypes.Transport | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -77,7 +79,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     recvTransportRef.current?.close();
     recvTransportRef.current = null;
     remoteStreamRef.current = null;
-    if (remoteRef.current) remoteRef.current.srcObject = null;
+    setRemoteStream(null);
   }, []);
 
   // Socket listeners bind ONCE for the provider's lifetime; room-scoped
@@ -194,10 +196,9 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
 
       if (!remoteStreamRef.current) {
         remoteStreamRef.current = new MediaStream();
-        if (remoteRef.current) remoteRef.current.srcObject = remoteStreamRef.current;
+        setRemoteStream(remoteStreamRef.current);
       }
       remoteStreamRef.current.addTrack(consumer.track);
-      if (remoteRef.current) remoteRef.current.play().catch(() => undefined);
     } catch (e) {
       console.error('consume failed', e);
     }
@@ -228,7 +229,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     const grab = () =>
       navigator.mediaDevices.getUserMedia({ video, audio: true }).then((stream) => {
         localStreamRef.current = stream;
-        if (previewRef.current) previewRef.current.srcObject = stream;
+        setPreviewStream(stream);
         return stream;
       });
     try {
@@ -282,7 +283,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     async (roomId: string, video: boolean) => {
       const prevRoom = activeRoomIdRef.current;
       if (prevRoom === roomId && sendTransportRef.current) {
-        if (previewRef.current && localStreamRef.current) previewRef.current.srcObject = localStreamRef.current;
+        if (localStreamRef.current) setPreviewStream(localStreamRef.current);
         return;
       }
       if (prevRoom !== null) setSwitching(true);
@@ -358,7 +359,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     clearRemote();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
-    if (previewRef.current) previewRef.current.srcObject = null;
+    setPreviewStream(null);
     deviceRef.current = null;
     activeRoomIdRef.current = null;
     setActiveRoomId(null);
@@ -412,8 +413,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     error,
     viewerCount,
     messages,
-    previewRef,
-    remoteRef,
+    previewStream,
+    remoteStream,
     activeRoomId,
     isPaused: state === 'paused',
     switching,

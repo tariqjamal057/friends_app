@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Device } from 'mediasoup-client';
 import type { types as msTypes } from 'mediasoup-client';
 import { emitAck, getLiveSocket, leaveLiveRoom } from './liveSocket';
@@ -9,7 +9,7 @@ import { emitAck, getLiveSocket, leaveLiveRoom } from './liveSocket';
  * Runs on the shared app socket — never disconnects it.
  */
 export function useLivePreview(roomId: string | null) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
     if (!roomId) return;
@@ -62,10 +62,7 @@ export function useLivePreview(roomId: string | null) {
           });
           const consumer = await recvTransport.consume(consumerParams);
           const stream = new MediaStream([consumer.track]);
-          if (!cancelled && videoRef.current) {
-            videoRef.current.srcObject = stream;
-            videoRef.current.play().catch(() => undefined);
-          }
+          if (!cancelled) setStream(stream);
         } catch (e) {
           console.error('preview consume failed', e);
         }
@@ -82,9 +79,9 @@ export function useLivePreview(roomId: string | null) {
       socket.off('rtc:newProducer', onNewProducer);
       void leaveLiveRoom(roomId); // acked; the shared socket stays connected
       recvTransport?.close();
-      if (videoRef.current) videoRef.current.srcObject = null;
+      setStream(null);
     };
   }, [roomId]);
 
-  return { videoRef };
+  return { stream };
 }

@@ -23,13 +23,12 @@ import { useApi } from '../lib/useApi';
 import { useLiveRoom } from '../lib/useLiveRoom';
 import { useWallet } from '../lib/useWallet';
 import { useAuth } from '../auth/AuthContext';
-import { VideoControls } from '../components/VideoControls';
+import { VideoPlayer } from '@friend-live/ui';
 import { LiveRoomCard } from '../components/LiveRoomCard';
 
 export function LiveRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
-  const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { data: room, loading, error, refetch } = useApi(() => streamsApi.get(roomId!), [roomId]);
@@ -42,15 +41,14 @@ export function LiveRoomPage() {
     topTippers,
     tips,
     expireTip,
-    muted,
-    toggleMute,
+    stream,
     creatorMode,
     groupNonce,
     groupInvite,
     clearGroupInvite,
     sessionEvent,
     clearSessionEvent,
-  } = useLiveRoom(roomId!, videoRef);
+  } = useLiveRoom(roomId!);
   const { balance } = useWallet();
   const { toast } = useToast();
   const [reportOpen, setReportOpen] = useState(false);
@@ -253,7 +251,7 @@ export function LiveRoomPage() {
             <div ref={stageRef} className="fl-live-room__stage">
           <LiveRoomShell state={state} title={room.title} viewerCount={viewerCount}>
             {mediaVisible ? (
-              <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <VideoPlayer stream={stream} streamType="live" muted autoPlay objectFit="cover" />
             ) : null}
           </LiveRoomShell>
               <div className="fl-tip-overlay" aria-live="polite">
@@ -275,7 +273,6 @@ export function LiveRoomPage() {
                   </span>
                 ))}
               </div>
-              {mediaVisible ? <VideoControls videoRef={videoRef} containerRef={stageRef} muted={muted} onToggleMute={toggleMute} /> : null}
           {creatorMode !== 'live' ? (
             <div
               style={{

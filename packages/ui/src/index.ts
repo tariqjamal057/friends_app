@@ -57,4 +57,5 @@ export * from './components/Toast';
 export * from './components/Toggle';
 export * from './components/TokenPackageCard';
 export * from './components/TransactionRow';
+export * from './components/VideoPlayer';
 export * from './components/WalletBalance';

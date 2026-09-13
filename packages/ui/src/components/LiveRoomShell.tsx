@@ -33,13 +33,11 @@ export function LiveRoomShell({ state, title, children, viewerCount }: LiveRoomS
       ) : null}
       <div className={cn('fl-live-shell__overlay', 'fl-row')}>
         {state === 'live' ? <Badge variant="live">Live</Badge> : null}
-        {typeof viewerCount === 'number' ? (
+        {/* {typeof viewerCount === 'number' ? (
           <Badge variant="neutral">{viewerCount} watching</Badge>
-        ) : null}
+        ) : null} */}
       </div>
-      {title ? (
-        <div className="fl-live-shell__title">{title}</div>
-      ) : null}
+      {title ? <div className="fl-live-shell__title">{title}</div> : null}
     </div>
   );
 }

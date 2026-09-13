@@ -7,6 +7,8 @@ import {
   ErrorState,
   LiveRoomShell,
   Skeleton,
+  VideoPlayer,
+  VideoSurface,
   useToast,
 } from '@friend-live/ui';
 import { sessionsApi } from '../../api/resources';
@@ -82,12 +84,17 @@ export function SessionPage() {
       <div className="fl-stack">
         {call.error ? <ErrorState message={call.error} /> : null}
         <LiveRoomShell state={call.state} title={isVideo ? 'Private video session' : 'Private voice session'} viewerCount={0}>
-          <video ref={call.remoteRef} autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'contain', display: isVideo ? 'block' : 'none' }} />
-          <video
-            ref={call.previewRef}
+          <VideoPlayer
+            stream={call.remoteStream}
+            streamType="live"
+            muted={false}
             autoPlay
+            objectFit="contain"
+            style={{ display: isVideo ? 'block' : 'none', width: '100%', height: '100%' }}
+          />
+          <VideoSurface
+            stream={call.previewStream}
             muted
-            playsInline
             style={{
               position: 'absolute',
               bottom: 12,

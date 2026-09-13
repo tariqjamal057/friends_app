@@ -3240,3 +3240,19 @@ video {
     min-height: 0;
   }
 }
+
+/* ── Shared video player (Vidstack) ─────────────────────────────── */
+.fl-vplayer {
+  width: 100%;
+  height: 100%;
+  background: var(--fl-media-bg);
+  --media-brand: var(--fl-primary, #7c5cff);
+  --media-font-family: inherit;
+  --video-border-radius: 0;
+}
+
+.fl-vplayer video {
+  width: 100%;
+  height: 100%;
+  object-fit: var(--fl-video-object-fit, contain);
+}

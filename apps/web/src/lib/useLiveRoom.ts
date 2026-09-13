@@ -24,16 +24,14 @@ interface LiveRoomState {
   topTippers: import('./liveSession').Tipper[];
   tips: import('./liveSession').TipEvent[];
   expireTip: (key: string) => void;
-  muted: boolean;
-  playing: boolean;
-  toggleMute: () => void;
-  togglePlay: () => void;
   creatorMode: CreatorStatus;
   groupNonce: number;
   groupInvite: { groupId: string; priceTokens: number; scheduled: boolean } | null;
   clearGroupInvite: () => void;
   sessionEvent: { status: 'accepted' | 'declined'; sessionId: string; kind: 'voice' | 'video' } | null;
   clearSessionEvent: () => void;
+  /** Live display stream for the stage player (null until media flows). */
+  stream: MediaStream | null;
 }
 
 /**
@@ -42,13 +40,12 @@ interface LiveRoomState {
  * consumption, live chat backed by the cross-route cache, and full
  * transport teardown on both unmount and socket reconnect.
  */
-export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoElement>): LiveRoomState {
+export function useLiveRoom(roomId: string): LiveRoomState {
   const [state, dispatch] = useReducer(liveSessionReducer, roomId, (id) => ({
     ...initialLiveSessionState,
     messages: readChatCache(id),
   }));
-  const [muted, setMuted] = useState(true);
-  const [playing, setPlaying] = useState(true);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const [groupNonce, setGroupNonce] = useState(0);
   const [groupInvite, setGroupInvite] = useState<{ groupId: string; priceTokens: number; scheduled: boolean } | null>(null);
   const [sessionEvent, setSessionEvent] = useState<{ status: 'accepted' | 'declined'; sessionId: string; kind: 'voice' | 'video' } | null>(null);
@@ -85,7 +82,7 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
       }
       gen.tracks = [];
       gen.stream = null;
-      if (videoRef.current) videoRef.current.srcObject = null;
+      setStream(null);
       pendingProducersRef.current = [];
       deviceRef.current = null;
     }
@@ -115,7 +112,7 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
         const pending = pendingProducersRef.current;
         pendingProducersRef.current = [];
         for (const producerId of pending) {
-          void consumeProducer(socket, device, videoRef, roomId, producerId, genRef.current, disposedRef);
+          void consumeProducer(socket, device, roomId, producerId, genRef.current, disposedRef, setStream);
         }
       } catch (e) {
         console.error('live room setup failed', e);
@@ -168,7 +165,7 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
         if (!pendingProducersRef.current.includes(producerId)) pendingProducersRef.current.push(producerId);
         return;
       }
-      void consumeProducer(socket, d, videoRef, roomId, producerId, genRef.current, disposedRef);
+      void consumeProducer(socket, d, roomId, producerId, genRef.current, disposedRef, setStream);
     };
     // One canonical signal for the creator's mode; legacy aliases map onto it.
     // A private engagement means zero media for this room: drop the pipeline
@@ -257,7 +254,7 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
       socket.off('gift:received', onGift);
       teardownGeneration();
     };
-  }, [roomId, videoRef]);
+  }, [roomId]);
 
   // Keep the cross-route cache in sync with what is rendered.
   useEffect(() => {
@@ -277,21 +274,6 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
     }
   }
 
-  function toggleMute() {
-    const next = !muted;
-    setMuted(next);
-    if (videoRef.current) videoRef.current.muted = next;
-  }
-
-  function togglePlay() {
-    const next = !playing;
-    setPlaying(next);
-    if (videoRef.current) {
-      if (next) videoRef.current.play().catch(() => undefined);
-      else videoRef.current.pause();
-    }
-  }
-
   return {
     state: state.phase,
     viewerCount: state.viewerCount,
@@ -301,27 +283,24 @@ export function useLiveRoom(roomId: string, videoRef: React.RefObject<HTMLVideoE
     topTippers: state.topTippers,
     tips: state.tips,
     expireTip: (key: string) => dispatch({ type: 'tipExpired', key }),
-    muted,
-    playing,
-    toggleMute,
-    togglePlay,
     creatorMode: state.creatorMode,
     groupNonce,
     groupInvite,
     clearGroupInvite: () => setGroupInvite(null),
     sessionEvent,
     clearSessionEvent: () => setSessionEvent(null),
+    stream,
   };
 }
 
 async function consumeProducer(
   socket: ReturnType<typeof getLiveSocket>,
   device: Device,
-  videoRef: React.RefObject<HTMLVideoElement>,
   roomId: string,
   producerId: string,
   gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
   disposedRef: { current: boolean },
+  setStream: (stream: MediaStream | null) => void,
 ) {
   try {
     const transportParams = await emitAck<msTypes.TransportOptions>(
@@ -354,7 +333,7 @@ async function consumeProducer(
     // the pool and attach exactly one live track per kind to the element.
     const track = consumer.track;
     gen.tracks.push(track);
-    const rerender = () => rebuildDisplayStream(gen, videoRef);
+    const rerender = () => rebuildDisplayStream(gen, setStream);
     track.onunmute = rerender;
     track.onmute = rerender;
     rerender();
@@ -374,10 +353,8 @@ async function consumeProducer(
  */
 function rebuildDisplayStream(
   gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
-  videoRef: React.RefObject<HTMLVideoElement>,
+  setStream: (stream: MediaStream | null) => void,
 ) {
-  const video = videoRef.current;
-  if (!video) return;
   const pick = (kind: 'audio' | 'video'): MediaStreamTrack | null => {
     const live = gen.tracks.filter((t) => t.kind === kind && t.readyState === 'live');
     if (live.length === 0) return null;
@@ -395,8 +372,7 @@ function rebuildDisplayStream(
   ) {
     return;
   }
-  const next = new MediaStream(chosen);
+  const next = chosen.length > 0 ? new MediaStream(chosen) : null;
   gen.stream = next;
-  video.srcObject = next;
-  void video.play().catch(() => undefined);
+  setStream(next);
 }

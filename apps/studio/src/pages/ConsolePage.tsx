@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowRight, Camera, IndianRupee, Radio, Users, Wifi } from 'lucide-react';
+import { VideoSurface } from '@friend-live/ui';
 import { useGoLive } from '../lib/useGoLive';
 import { useApi } from '../lib/useApi';
 import { studioApi } from '../api/resources';
@@ -20,7 +21,7 @@ export function ConsolePage() {
   const { data: rates } = useApi(() => studioApi.rates());
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = normalizeTab(searchParams.get('tab'));
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraState, setCameraState] = useState<CameraState>('warming');
 
   // Warm the camera behind the button so the click lands on air instantly.
@@ -42,12 +43,13 @@ export function ConsolePage() {
         }
         stream = s;
         setCameraState('ready');
-        if (videoRef.current) videoRef.current.srcObject = s;
+        setCameraStream(s);
       })
       .catch(() => setCameraState('blocked'));
     return () => {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
+      setCameraStream(null);
     };
   }, []);
 
@@ -64,7 +66,7 @@ export function ConsolePage() {
           </div>
           <div className="studio-broadcast__cam">
             <div className="studio-launchpad">
-              <video ref={videoRef} autoPlay muted playsInline className="studio-launchpad__video" />
+              <VideoSurface stream={cameraStream} muted className="studio-launchpad__video" />
               <div className="studio-launchpad__scrim" aria-hidden="true" />
               <div className="studio-launchpad__content">
                 {liveRoom ? (

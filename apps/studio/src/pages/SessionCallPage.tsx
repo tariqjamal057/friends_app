@@ -8,6 +8,8 @@ import {
   ErrorState,
   LiveRoomShell,
   Skeleton,
+  VideoPlayer,
+  VideoSurface,
 } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { useSocket } from '../lib/useSocket';
@@ -18,7 +20,7 @@ export function SessionCallPage() {
   const { roomId, sessionId } = useParams<{ roomId: string; sessionId: string }>();
   const navigate = useNavigate();
   const socket = useSocket();
-  const { state, error, previewRef, remoteRef, switchTo } = useBroadcast();
+  const { state, error, previewStream, remoteStream, switchTo } = useBroadcast();
   const { data: session, loading, refetch } = useApi(() => studioApi.getSession(sessionId!), [sessionId]);
   const [ending, setEnding] = useState(false);
   const [liveTokens, setLiveTokens] = useState<number | null>(null);
@@ -88,17 +90,17 @@ export function SessionCallPage() {
           title={`Private ${session.type} session`}
           viewerCount={0}
         >
-          <video
-            ref={remoteRef}
+          <VideoPlayer
+            stream={remoteStream}
+            streamType="live"
+            muted={false}
             autoPlay
-            playsInline
-            style={{ width: '100%', height: '100%', objectFit: 'contain', display: isVideo ? 'block' : 'none' }}
+            objectFit="contain"
+            style={{ display: isVideo ? 'block' : 'none', width: '100%', height: '100%' }}
           />
-          <video
-            ref={previewRef}
-            autoPlay
+          <VideoSurface
+            stream={previewStream}
             muted
-            playsInline
             style={{
               position: 'absolute',
               bottom: 12,

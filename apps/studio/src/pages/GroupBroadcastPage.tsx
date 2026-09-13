@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CircleStop, Maximize, Mic, MicOff, Pause, Play, Video, VideoOff } from 'lucide-react';
-import { Badge, IconButton, LiveRoomShell } from '@friend-live/ui';
+import { Badge, IconButton, LiveRoomShell, VideoSurface } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { studioApi } from '../api/resources';
 
@@ -18,7 +18,7 @@ export function GroupBroadcastPage() {
     toggleMic,
     toggleCamera,
     error,
-    previewRef,
+    previewStream,
     switchTo,
     stop,
     switching,
@@ -49,11 +49,9 @@ export function GroupBroadcastPage() {
         ) : null}
         <div className="studio-stage" ref={stageRef}>
           <LiveRoomShell state={state} title="Private group broadcast" viewerCount={viewerCount}>
-            <video
-              ref={previewRef}
-              autoPlay
+            <VideoSurface
+              stream={previewStream}
               muted
-              playsInline
               style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             />
           </LiveRoomShell>

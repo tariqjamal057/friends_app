@@ -14,8 +14,10 @@ export interface UseCallResult {
   error: string | null;
   muted: boolean;
   videoOn: boolean;
-  remoteRef: React.RefObject<HTMLVideoElement>;
-  previewRef: React.RefObject<HTMLVideoElement>;
+  /** Remote display stream (creator's media) for the stage player. */
+  remoteStream: MediaStream | null;
+  /** Local camera preview stream for the self-view tile. */
+  previewStream: MediaStream | null;
   toggleMute: () => void;
   toggleVideo: () => void;
 }
@@ -31,8 +33,8 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [videoOn, setVideoOn] = useState(opts.video);
-  const remoteRef = useRef<HTMLVideoElement>(null);
-  const previewRef = useRef<HTMLVideoElement>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
 
   const audioTrackRef = useRef<MediaStreamTrack | null>(null);
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
@@ -61,7 +63,7 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
       for (const t of gen.recvTransports) t.close();
       gen.recvTransports = [];
       gen.remoteStream = null;
-      if (remoteRef.current) remoteRef.current.srcObject = null;
+      setRemoteStream(null);
     }
 
     function teardownAll() {
@@ -74,7 +76,7 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
       audioTrackRef.current = null;
       videoTrackRef.current?.stop();
       videoTrackRef.current = null;
-      if (previewRef.current) previewRef.current.srcObject = null;
+      setPreviewStream(null);
       loaded = false;
     }
 
@@ -113,7 +115,7 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
           if (track.kind === 'audio') audioTrackRef.current = track;
           else videoTrackRef.current = track;
         }
-        if (previewRef.current) previewRef.current.srcObject = stream;
+        setPreviewStream(stream);
 
         const tp = await emitAck<msTypes.TransportOptions>(socket, 'rtc:createTransport', {
           roomId,
@@ -223,10 +225,9 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
 
           if (!gen.remoteStream) {
             gen.remoteStream = new MediaStream();
-            if (remoteRef.current) remoteRef.current.srcObject = gen.remoteStream;
+            setRemoteStream(gen.remoteStream);
           }
           gen.remoteStream.addTrack(consumer.track);
-          if (remoteRef.current) remoteRef.current.play().catch(() => undefined);
         })
         .catch((e) => {
           console.error('consume failed', e);
@@ -277,5 +278,5 @@ export function useCall(roomId: string, opts: { video: boolean }): UseCallResult
     }
   }
 
-  return { state, error, muted, videoOn, remoteRef, previewRef, toggleMute, toggleVideo };
+  return { state, error, muted, videoOn, remoteStream, previewStream, toggleMute, toggleVideo };
 }

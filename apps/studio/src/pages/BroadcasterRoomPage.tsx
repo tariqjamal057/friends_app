@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Message } from '@friend-live/contracts';
-import { Avatar, Button, ChatMessage, CurrencyInput, IconButton, LiveRoomShell, Modal, useToast } from '@friend-live/ui';
+import { Avatar, Button, ChatMessage, CurrencyInput, IconButton, LiveRoomShell, Modal, VideoSurface, useToast } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { useApi } from '../lib/useApi';
 import { useAuth } from '../auth/AuthContext';
@@ -89,7 +89,7 @@ export function BroadcasterRoomPage() {
     toggleMic,
     toggleCamera,
     error,
-    previewRef,
+    previewStream,
     start,
     stop,
     sessionRequest,
@@ -223,7 +223,7 @@ export function BroadcasterRoomPage() {
         <section className="fl-live-room__media-column studio-live-media-column">
           <div className="studio-stage" ref={stageRef}>
             <LiveRoomShell state={state} title={room?.title ?? 'Broadcast'} viewerCount={viewerCount}>
-              <video ref={previewRef} autoPlay muted playsInline />
+              <VideoSurface stream={previewStream} muted />
             </LiveRoomShell>
             <div className="studio-media-controls" role="toolbar" aria-label="Video controls">
               <IconButton label={micEnabled ? 'Mute microphone' : 'Unmute microphone'} active={micEnabled} onClick={toggleMic}>
