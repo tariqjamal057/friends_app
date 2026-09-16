@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { StreamCard } from '@friend-live/ui';
+import { StreamCard, VideoSurface } from '@friend-live/ui';
 import type { Room } from '@friend-live/contracts';
 import { useAuth } from '../auth/AuthContext';
 import { useLivePreview } from '../lib/useLivePreview';
@@ -31,7 +31,7 @@ export function LiveRoomCard({
   const liveStatus = statusOf(creatorId);
   const isLive = room.status === 'live';
   const mediaAllowed = isLive && liveStatus === 'live';
-  const { videoRef } = useLivePreview(mediaAllowed && user ? room.id : null);
+  const { stream } = useLivePreview(mediaAllowed && user ? room.id : null);
   const busyLabel = useMemo(() => STATUS_LABEL[liveStatus] ?? null, [liveStatus]);
 
   return (
@@ -41,11 +41,10 @@ export function LiveRoomCard({
       onClick={onClick}
       media={
         mediaAllowed && user ? (
-          <video
-            ref={videoRef}
+          <VideoSurface
+            stream={stream}
             autoPlay
             muted
-            playsInline
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : undefined

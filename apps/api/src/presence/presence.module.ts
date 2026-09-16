@@ -81,6 +81,16 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
 
   /** Refresh the Redis heartbeat TTL without changing the current mode. */
   async heartbeat(userId: string) {
+    // Self-heal a presence cache that drifted to a base state while the
+    // creator is actually broadcasting (TTL lapse, crash-sweep reset):
+    // an active room is the source of truth, not the cached flag.
+    const activeRoom = await this.activeRoomId(userId);
+    if (activeRoom) {
+      const current = await this.getStatus(userId);
+      if (current !== 'live') await this.setStatus(userId, 'live', activeRoom);
+      else await this.cacheStatus(userId, current);
+      return;
+    }
     const current = await this.getStatus(userId);
     if (current === 'offline') {
       // Studio just opened: re-assert persisted availability so an
@@ -97,6 +107,16 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     await this.cacheStatus(userId, current);
+  }
+
+  /** An engagement room this creator is currently broadcasting (if any). */
+  private async activeRoomId(userId: string): Promise<string | null> {
+    const room = await this.prisma.room.findFirst({
+      where: { creatorId: userId, status: { in: ['live', 'paused'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    return room?.id ?? null;
   }
 
   async getStatus(userId: string): Promise<CreatorStatus> {
@@ -130,6 +150,8 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
   /**
    * Detect creators whose heartbeat lapsed (studio closed / crashed) and
    * mark them offline so the viewer app doesn't show a stale live state.
+   * Creators with an active engagement room keep their status — the streams
+   * sweep owns those (recoverOfflineCreators) and tears them down properly.
    */
   private async reconcileStale() {
     const creators = await this.prisma.creatorProfile.findMany({
@@ -139,9 +161,13 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     });
     for (const c of creators) {
       const alive = await this.redis.client.exists(PRESENCE_KEY(c.userId));
-      if (!alive) {
-        await this.setStatus(c.userId, 'offline');
-      }
+      if (alive) continue;
+      const activeRoom = await this.prisma.room.findFirst({
+        where: { creatorId: c.userId, status: { in: ['live', 'paused'] } },
+        select: { id: true },
+      });
+      if (activeRoom) continue; // broadcasting with a lagging heartbeat — leave the mode alone
+      await this.setStatus(c.userId, 'offline');
     }
   }
 }

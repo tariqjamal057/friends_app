@@ -73,7 +73,11 @@ export function LiveRoomPage() {
 
   // Media is only ever mounted while the public stream is actually live:
   // private engagements and pauses show a status card instead of video.
-  const mediaVisible = creatorMode === 'live' && state === 'live';
+  // The creator's presence status is GLOBAL ("private_group" while they host
+  // a group), so it must NOT hide media inside the group room itself — there
+  // the creator IS broadcasting to us. Only public rooms gate media on mode.
+  const isGroupRoom = room?.type === 'private_group' || room?.type === 'paid_group';
+  const mediaVisible = !!room && state === 'live' && (isGroupRoom || creatorMode === 'live');
 
   useEffect(() => {
     refetchGroups();
@@ -82,6 +86,14 @@ export function LiveRoomPage() {
   useEffect(() => {
     if (sessionEvent) setPendingSession(null);
   }, [sessionEvent]);
+
+  // Joined private group that just ended: the backend resumed the creator's
+  // public stream — return to it so the view continues seamlessly.
+  useEffect(() => {
+    if (state !== 'ended' || !room?.parentRoomId) return;
+    toast('The private group ended — returning to the public stream.', 'info');
+    navigate(`/live/${room.parentRoomId}`, { replace: true });
+  }, [state, room?.parentRoomId, room, navigate, toast]);
 
   if (loading) return <Skeleton height={400} />;
   if (error) return <ErrorState message={error} retryLabel="Retry" onRetry={refetch} />;
@@ -249,7 +261,12 @@ export function LiveRoomPage() {
 
           <div className="fl-live-room__media">
             <div ref={stageRef} className="fl-live-room__stage">
-          <LiveRoomShell state={state} title={room.title} viewerCount={viewerCount}>
+          <LiveRoomShell
+            state={state}
+            title={room.title}
+            viewerCount={viewerCount}
+            hideState={!isGroupRoom && creatorMode !== 'live'}
+          >
             {mediaVisible ? (
               <VideoPlayer stream={stream} streamType="live" muted autoPlay objectFit="cover" />
             ) : null}
@@ -273,7 +290,7 @@ export function LiveRoomPage() {
                   </span>
                 ))}
               </div>
-          {creatorMode !== 'live' ? (
+          {!isGroupRoom && creatorMode !== 'live' ? (
             <div
               style={{
                 position: 'absolute',
@@ -287,11 +304,13 @@ export function LiveRoomPage() {
             >
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
-                  {creatorMode === 'private_group'
-                    ? 'Creator is hosting a private group'
-                    : creatorMode === 'one_to_one'
-                      ? 'Creator is in a private call'
-                      : 'The creator will be right back'}
+                  {creatorMode === 'offline'
+                    ? 'Creator is offline'
+                    : creatorMode === 'private_group'
+                      ? 'Creator is hosting a private group'
+                      : creatorMode === 'one_to_one'
+                        ? 'Creator is in a private call'
+                        : 'The creator will be right back'}
                 </div>
                 <div style={{ color: 'var(--fl-neutral-300)' }}>Only the status is shown — the stream resumes shortly.</div>
               </div>

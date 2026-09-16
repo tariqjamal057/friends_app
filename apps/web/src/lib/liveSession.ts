@@ -58,6 +58,23 @@ const MESSAGE_CAP = 200;
 const TOP_TIPPERS_CAP = 5;
 const TIP_FEED_CAP = 12;
 
+/**
+ * Presence-driven mode for viewers. Only statuses that genuinely hide the
+ * stream divert from it; anything else (`live`, `online`, unknown) is a
+ * public live room — an "online" creator has their public stream rolling.
+ */
+function normalizeCreatorMode(status: CreatorStatus | string | null | undefined): CreatorStatus {
+  switch (status) {
+    case 'offline':
+    case 'paused':
+    case 'private_group':
+    case 'one_to_one':
+      return status as CreatorStatus;
+    default:
+      return 'live';
+  }
+}
+
 /** Sticky "ended": once a stream ends, transient reconnect noise stays ignored. */
 function nextPhase(current: ConnectionState, incoming: ConnectionState): ConnectionState {
   if (current === 'ended') return current;
@@ -76,14 +93,14 @@ export function liveSessionReducer(state: LiveSessionState, action: LiveSessionA
       return {
         ...state,
         phase: nextPhase(state.phase, roomPhase),
-        creatorMode: (action.snapshot.creatorStatus as CreatorStatus | null) ?? state.creatorMode,
+        creatorMode: normalizeCreatorMode(action.snapshot.creatorStatus),
         viewerCount: action.snapshot.viewerCount,
       };
     }
     case 'phase':
       return { ...state, phase: nextPhase(state.phase, action.phase) };
     case 'creatorMode':
-      return { ...state, creatorMode: action.status };
+      return { ...state, creatorMode: normalizeCreatorMode(action.status) };
     case 'viewerCount':
       return { ...state, viewerCount: Math.max(0, action.count) };
     case 'message': {

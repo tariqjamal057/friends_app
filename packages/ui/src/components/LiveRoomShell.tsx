@@ -10,6 +10,8 @@ export interface LiveRoomShellProps {
   /** The <video>/<audio> element or other media surface. */
   children?: ReactNode;
   viewerCount?: number;
+  /** Hide the built-in stream status (rooms that surface their own status overlay). */
+  hideState?: boolean;
 }
 
 const STATE_LABEL: Record<ConnectionState, string> = {
@@ -20,12 +22,12 @@ const STATE_LABEL: Record<ConnectionState, string> = {
   ended: 'Stream ended',
 };
 
-export function LiveRoomShell({ state, title, children, viewerCount }: LiveRoomShellProps) {
+export function LiveRoomShell({ state, title, children, viewerCount, hideState }: LiveRoomShellProps) {
   const showSpinner = state === 'connecting' || state === 'reconnecting';
   return (
     <div className="fl-live-shell">
       {children}
-      {state !== 'live' ? (
+      {!hideState && state !== 'live' ? (
         <div className="fl-live-shell__state">
           {showSpinner ? <Spinner /> : null}
           <span>{STATE_LABEL[state]}</span>

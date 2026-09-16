@@ -1861,6 +1861,11 @@ video {
   color: var(--fl-neutral-0);
 }
 
+.fl-live-room__stage {
+  position: relative;
+  width: 100%;
+}
+
 .fl-live-room__media {
   overflow: hidden;
   border: 1px solid var(--fl-border);

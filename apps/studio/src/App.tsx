@@ -5,7 +5,6 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ConsolePage } from './pages/ConsolePage';
 import { BroadcasterRoomPage } from './pages/BroadcasterRoomPage';
-import { GroupBroadcastPage } from './pages/GroupBroadcastPage';
 import { SessionCallPage } from './pages/SessionCallPage';
 
 export function App() {
@@ -19,7 +18,6 @@ export function App() {
           <Route path="/" element={<ConsolePage />} />
           <Route path="/live/:roomId" element={<BroadcasterRoomPage />} />
           <Route path="/live/:roomId?/session/:sessionId" element={<SessionCallPage />} />
-          <Route path="/live/:roomId/group/:groupId" element={<GroupBroadcastPage />} />
 
           {/* Legacy deep links land on their console tab. */}
           <Route path="/go-live" element={<Navigate to="/" replace />} />
