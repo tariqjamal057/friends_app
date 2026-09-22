@@ -7,6 +7,7 @@ import { LedgerService } from '../wallet/ledger.service';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 import { InternalEvent } from '../common/events';
+import { parseTipAmounts, type TipAmountOption } from '../studio/studio.service';
 
 @Injectable()
 export class GiftsService {
@@ -23,7 +24,18 @@ export class GiftsService {
     });
   }
 
-  async send(senderId: string, roomId: string, giftId: string, idempotencyKey: string) {
+  /**
+   * Send a tip. Either a catalog `giftId` (classic gift) or a custom
+   * `amountTokens` that must exactly match one of the creator's configured
+   * tip presets — client-supplied amounts are never trusted blindly.
+   */
+  async send(
+    senderId: string,
+    roomId: string,
+    giftId: string | null,
+    idempotencyKey: string,
+    amountTokens?: number,
+  ) {
     const room = await this.prisma.room.findUnique({ where: { id: roomId } });
     if (!room) {
       throw new AppError({
@@ -33,18 +45,9 @@ export class GiftsService {
       });
     }
 
-    const gift = await this.prisma.giftCatalog.findUnique({ where: { id: giftId } });
-    if (!gift || !gift.active) {
-      throw new AppError({
-        status: HttpStatus.NOT_FOUND,
-        code: ErrorCode.GIFT_NOT_FOUND,
-        detail: 'Gift not found.',
-      });
-    }
-
+    const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: room.creatorId } });
     // Creator's tips setting gates every send, so flipping it while live
     // takes effect immediately without touching running rooms.
-    const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: room.creatorId } });
     if (rates?.giftsEnabled === false) {
       throw new AppError({
         status: HttpStatus.FORBIDDEN,
@@ -53,13 +56,69 @@ export class GiftsService {
       });
     }
 
+    let price: number;
+    let preset: TipAmountOption | null = null;
+    if (amountTokens !== undefined) {
+      if (giftId) {
+        throw new AppError({
+          status: HttpStatus.BAD_REQUEST,
+          code: ErrorCode.VALIDATION_FAILED,
+          detail: 'Send either a gift or a custom tip amount, not both.',
+        });
+      }
+      preset = parseTipAmounts(rates?.customTipAmounts).find((t) => t.amountTokens === amountTokens) ?? null;
+      if (!preset) {
+        throw new AppError({
+          status: HttpStatus.FORBIDDEN,
+          code: ErrorCode.VALIDATION_FAILED,
+          detail: 'This tip amount is not offered by the creator.',
+        });
+      }
+      price = preset.amountTokens;
+      // Custom tips billed off the amount itself; refId anchors the preset.
+      giftId = null;
+    } else {
+      if (!giftId) {
+        throw new AppError({
+          status: HttpStatus.NOT_FOUND,
+          code: ErrorCode.GIFT_NOT_FOUND,
+          detail: 'Gift not found.',
+        });
+      }
+      const gift = await this.prisma.giftCatalog.findUnique({ where: { id: giftId } });
+      if (!gift || !gift.active) {
+        throw new AppError({
+          status: HttpStatus.NOT_FOUND,
+          code: ErrorCode.GIFT_NOT_FOUND,
+          detail: 'Gift not found.',
+        });
+      }
+      // The creator curates which admin-defined stickers are offered in their
+      // room; an unset/null selection means every active one stays available.
+      if (rates?.enabledGiftIds) {
+        try {
+          const selected = JSON.parse(rates.enabledGiftIds) as unknown;
+          if (Array.isArray(selected) && !selected.includes(giftId)) {
+            throw new AppError({
+              status: HttpStatus.FORBIDDEN,
+              code: ErrorCode.VALIDATION_FAILED,
+              detail: 'This tip option is not offered by the creator.',
+            });
+          }
+        } catch (e) {
+          if (e instanceof AppError) throw e;
+        }
+      }
+      price = gift.tokenPrice;
+    }
+
     const key = `gift:${idempotencyKey}`;
     // Double-entry: the sender's debit and the creator's credit land in one
     // transaction, so tips are fully traceable on both sides of the ledger.
-    const result = await this.ledger.transfer(senderId, room.creatorId, gift.tokenPrice, {
+    const result = await this.ledger.transfer(senderId, room.creatorId, price, {
       reason: 'gift',
       refType: 'gift',
-      refId: giftId,
+      refId: preset ? `custom:${price}` : giftId!,
       idempotencyKey: key,
     });
 
@@ -74,7 +133,7 @@ export class GiftsService {
           senderId,
           recipientId: room.creatorId,
           giftId,
-          amountTokens: gift.tokenPrice,
+          amountTokens: price,
           idempotencyKey: key,
         },
       });
@@ -86,11 +145,17 @@ export class GiftsService {
           ? this.prisma.conversation.findFirst({ where: { roomId, type: 'room' }, select: { id: true } })
           : null,
       ]);
-      const giftInfo = {
+      const giftInfo: {
+        giftId: string | null;
+        giftName: string;
+        iconUrl: string | null;
+        amountTokens: number;
+        senderName: string;
+      } = {
         giftId,
-        giftName: gift.name,
-        iconUrl: gift.iconUrl,
-        amountTokens: gift.tokenPrice,
+        giftName: preset?.label ?? 'Tip',
+        iconUrl: preset?.iconUrl ?? null,
+        amountTokens: price,
         senderName: sender?.displayName ?? 'someone',
       };
 

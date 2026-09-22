@@ -10,6 +10,7 @@ const NAV: Array<{ to: string; label: string; roles: string[] }> = [
   { to: '/streams', label: 'Live monitor', roles: ['admin', 'moderator'] },
   { to: '/finance', label: 'Finance', roles: ['admin'] },
   { to: '/packages', label: 'Packages', roles: ['admin'] },
+  { to: '/gifts', label: 'Tip stickers', roles: ['admin'] },
   { to: '/categories', label: 'Categories', roles: ['admin'] },
   { to: '/home-sections', label: 'Home sections', roles: ['admin'] },
   { to: '/tickets', label: 'Tickets', roles: ['admin', 'support'] },

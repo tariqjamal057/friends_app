@@ -10,6 +10,7 @@ import { getLiveSocket } from './liveSocket';
 export function useStreamEvents(handlers: {
   onStarted?: (room: Room) => void;
   onEnded?: (roomId: string) => void;
+  onPresenceUpdate?: (payload: { userId: string; status: string; roomId?: string | null }) => void;
 }) {
   const ref = useRef(handlers);
   ref.current = handlers;
@@ -22,11 +23,16 @@ export function useStreamEvents(handlers: {
     const onEnded = (p: { roomId: string }) => {
       ref.current.onEnded?.(p.roomId);
     };
+    const onPresenceUpdate = (p: { userId: string; status: string; roomId?: string | null }) => {
+      ref.current.onPresenceUpdate?.(p);
+    };
     socket.on('stream:started', onStarted);
     socket.on('stream:ended', onEnded);
+    socket.on('presence:update', onPresenceUpdate);
     return () => {
       socket.off('stream:started', onStarted);
       socket.off('stream:ended', onEnded);
+      socket.off('presence:update', onPresenceUpdate);
     };
   }, []);
 }

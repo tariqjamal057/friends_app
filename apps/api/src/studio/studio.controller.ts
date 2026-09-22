@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { StudioService } from './studio.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -54,8 +55,74 @@ class UpdateProfileDto {
   hairColor?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  eyeColor?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  subculture?: string;
+
+  @IsOptional()
+  @IsString()
+  birthDate?: string;
+
+  @IsOptional()
+  @IsArray()
+  interestedIn?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  specifics?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SocialLinkDto)
+  socialLinks?: SocialLinkDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  avatarUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  bannerUrl?: string;
+
+  @IsOptional()
   @IsBoolean()
   privateShows?: boolean;
+}
+
+export class SocialLinkDto {
+  @IsString()
+  @MaxLength(40)
+  platform!: string;
+
+  @IsString()
+  @MaxLength(300)
+  url!: string;
+}
+
+class TipAmountDto {
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  amountTokens!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  label?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  iconUrl?: string;
 }
 
 class UpdateRatesDto {
@@ -72,11 +139,47 @@ class UpdateRatesDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(500)
+  privateRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  exclusivePrivateRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  spyingRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  groupShowRatePerMinTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(5000)
+  ticketShowPriceTokens?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
   groupRoomPriceTokens?: number;
 
   @IsOptional()
   @IsBoolean()
   giftsEnabled?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TipAmountDto)
+  customTipAmounts?: TipAmountDto[];
 
   @IsOptional()
   @IsInt()
@@ -158,9 +261,19 @@ export class StudioController {
     return this.studio.updateProfile(user.id, dto);
   }
 
+  @Get('onboarding')
+  onboardingDraft(@CurrentUser() user: AuthUser) {
+    return this.studio.onboardingDraft(user.id);
+  }
+
+  @Post('onboarding/submit')
+  submitOnboarding(@CurrentUser() user: AuthUser, @Body() body: { documentUrl?: string; selfieUrl?: string }) {
+    return this.studio.submitOnboarding(user.id, body ?? {});
+  }
+
   @Post('creator/apply')
   apply(@CurrentUser() user: AuthUser, @Body() body: { documentUrl?: string }) {
-    return this.studio.applyVerification(user.id, body?.documentUrl);
+    return this.studio.submitOnboarding(user.id, { documentUrl: body?.documentUrl });
   }
 
   @Get('creator/status')

@@ -195,6 +195,7 @@ export class SessionsService implements OnModuleInit {
       creatorId,
       type: session.type,
     });
+    this.events.emit(InternalEvent.CreatorInCall, { creatorId, sessionId: id });
     await this.notifications.notify(session.viewerId, {
       type: 'activity',
       title: 'Session accepted',
@@ -319,6 +320,9 @@ export class SessionsService implements OnModuleInit {
       creatorId: session.creatorId,
       viewerId: session.viewerId,
     });
+    if (wasInProgress) {
+      this.events.emit(InternalEvent.CreatorCallEnded, { creatorId: session.creatorId });
+    }
     return this.serialize(updated);
   }
 

@@ -51,8 +51,16 @@ export function emitAck<T = unknown>(
  * Pass `since` (the newest chat message id already rendered) to replay
  * only the backlog the client missed.
  */
-export function joinLiveRoom(roomId: string, since?: string): Promise<RoomSnapshot> {
-  return emitAck<RoomSnapshot>(getLiveSocket(), 'stream:join', { roomId, since });
+export function joinLiveRoom(
+  roomId: string,
+  since?: string,
+  chatOnly = false,
+): Promise<RoomSnapshot | { chatOnly: true }> {
+  return emitAck<RoomSnapshot & { chatOnly?: true }>(getLiveSocket(), 'stream:join', {
+    roomId,
+    since,
+    chatOnly,
+  });
 }
 
 /**

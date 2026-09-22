@@ -20,7 +20,7 @@ export function LiveRoomCard({
   compact?: boolean;
 }) {
   const { user } = useAuth();
-  const { subscribe, statusOf } = usePresence();
+  const { subscribe, presence } = usePresence();
   const creatorId = room.creatorId;
 
   // Track the creator's mode so the tile reacts to go-private/go-live live.
@@ -28,7 +28,10 @@ export function LiveRoomCard({
     if (creatorId) subscribe([creatorId]);
   }, [creatorId, subscribe]);
 
-  const liveStatus = statusOf(creatorId);
+  // Live socket status first; the API payload's presence (truth at fetch
+  // time) fills the gap until the presence:join ack hydrates the map, so a
+  // card mounting mid-encoder-engagement never renders as plain "LIVE".
+  const liveStatus = presence[creatorId] ?? room.creator.presence ?? 'offline';
   const isLive = room.status === 'live';
   const mediaAllowed = isLive && liveStatus === 'live';
   const { stream } = useLivePreview(mediaAllowed && user ? room.id : null);

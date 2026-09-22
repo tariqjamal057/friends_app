@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Device } from 'mediasoup-client';
 import type { types as msTypes } from 'mediasoup-client';
 import type { ConnectionState, Message } from '@friend-live/contracts';
-import { emitAck, getLiveSocket, joinLiveRoom, leaveLiveRoom } from '../lib/liveSocket';
+import { emitAck, getLiveSocket, joinLiveRoom, leaveLiveRoom, type RoomSnapshot } from '../lib/liveSocket';
 
 interface SessionRequest {
   sessionId: string;
@@ -423,7 +423,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
         const stream = await ensureStream(video);
 
         stage = 'join';
-        const snapshot = await joinLiveRoom(roomId, chatCursor(roomId));
+        const snapshot = (await joinLiveRoom(roomId, chatCursor(roomId))) as RoomSnapshot;
         joinedNew = true;
         if (snapshot.viewerCount > 0) setViewerCount(snapshot.viewerCount);
 

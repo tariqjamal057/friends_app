@@ -14,5 +14,9 @@ export function ProtectedRoute() {
     );
   }
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  // Model accounts pending admin approval are held at the pending page.
+  if (user.role === 'creator' && user.status === 'pending_approval' && !location.pathname.startsWith('/pending-approval')) {
+    return <Navigate to="/pending-approval" replace />;
+  }
   return <Outlet />;
 }

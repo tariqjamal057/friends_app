@@ -7,6 +7,7 @@ import {
   getLiveSocket,
   joinLiveRoom,
   leaveLiveRoom,
+  type RoomSnapshot,
 } from './liveSocket';
 import {
   initialLiveSessionState,
@@ -19,8 +20,10 @@ interface LiveRoomState {
   state: import('@friend-live/contracts').ConnectionState;
   viewerCount: number;
   messages: Message[];
+  /** Currently pinned chat message of the room (null when nothing). */
+  pinnedMessage: Message | null;
   sendMessage: (content: string) => void;
-  sendGift: (giftId: string) => Promise<{ ok: boolean; error?: string; balance?: number }>;
+  sendGift: (giftId?: string | null, amountTokens?: number) => Promise<{ ok: boolean; error?: string; balance?: number }>;
   topTippers: import('./liveSession').Tipper[];
   tips: import('./liveSession').TipEvent[];
   expireTip: (key: string) => void;
@@ -104,7 +107,7 @@ export function useLiveRoom(roomId: string): LiveRoomState {
         // The chat cursor replays only messages missed since the cache.
         const cached = readChatCache(roomId);
         const since = cached.length > 0 ? cached[cached.length - 1]!.id : undefined;
-        const snapshot = await joinLiveRoom(roomId, since).catch(() => null);
+        const snapshot = (await joinLiveRoom(roomId, since).catch(() => null)) as RoomSnapshot | null;
         if (disposed) return;
         if (snapshot) dispatch({ type: 'snapshot', snapshot });
 
@@ -261,13 +264,36 @@ export function useLiveRoom(roomId: string): LiveRoomState {
     writeChatCache(roomId, state.messages);
   }, [roomId, state.messages]);
 
+  // Pinned chat message (replayed by the server on stream:join, then kept
+  // fresh by chat:pinned / chat:unpinned).
+  const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
+  useEffect(() => {
+    const socket = getLiveSocket();
+    const onPinned = (p: { roomId: string; message: Message }) => {
+      if (p.roomId === roomId) setPinnedMessage(p.message);
+    };
+    const onUnpinned = (p: { roomId: string }) => {
+      if (p.roomId === roomId) setPinnedMessage(null);
+    };
+    socket.on('chat:pinned', onPinned);
+    socket.on('chat:unpinned', onUnpinned);
+    return () => {
+      socket.off('chat:pinned', onPinned);
+      socket.off('chat:unpinned', onUnpinned);
+    };
+  }, [roomId]);
+
   function sendMessage(content: string) {
     getLiveSocket().emit('chat:send', { roomId, content, kind: 'text' });
   }
 
-  async function sendGift(giftId: string) {
+  /** Send a catalogue gift (giftId) or a creator-configured tip amount. */
+  async function sendGift(giftId?: string | null, amountTokens?: number) {
     try {
-      const res = await emitAck<{ ok: true; balance: number }>(getLiveSocket(), 'gift:send', { roomId, giftId });
+      const res = await emitAck<{ ok: true; balance: number }>(getLiveSocket(), 'gift:send', {
+        roomId,
+        ...(giftId ? { giftId } : { amountTokens }),
+      });
       return { ok: true, balance: res.balance };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : 'Could not send tip.' };
@@ -278,6 +304,7 @@ export function useLiveRoom(roomId: string): LiveRoomState {
     state: state.phase,
     viewerCount: state.viewerCount,
     messages: state.messages,
+    pinnedMessage,
     sendMessage,
     sendGift,
     topTippers: state.topTippers,

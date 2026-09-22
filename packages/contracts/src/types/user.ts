@@ -9,6 +9,24 @@ export interface PublicUser {
   avatarUrl?: string | null;
   createdAt: string;
   presence?: CreatorStatus;
+  /** Creator's current public live room, when broadcasting (null otherwise). */
+  liveRoomId?: string | null;
+}
+
+/** Private-chat request from a viewer to a creator (accepted opens a DM). */
+export interface ChatRequest {
+  id: string;
+  creatorId: string;
+  viewerId: string;
+  status: 'requested' | 'accepted' | 'declined' | 'cancelled';
+  createdAt: string;
+  viewer?: {
+    id: string;
+    email: string;
+    avatarUrl: string;
+    displayName?: string | null;
+  } | null;
+  conversationId?: string | null;
 }
 
 export interface CreatorProfile {
@@ -52,10 +70,21 @@ export interface SessionInfo {
   isCurrent: boolean;
 }
 
+export interface TipAmountOption {
+  amountTokens: number;
+  label?: string;
+  iconUrl?: string | null;
+}
+
 export interface SessionRates {
   creatorId: string;
   voiceRatePerMinTokens: number;
   videoRatePerMinTokens: number;
+  giftsEnabled?: boolean;
+  /** Creator-configured custom tip presets (amounts viewers can 1-tap tip). */
+  customTipAmounts?: TipAmountOption[];
+  /** Creator-selected admin sticker ids; null/absent means every active one. */
+  enabledGiftIds?: string[] | null;
 }
 
 // --- Phase 3 ---

@@ -32,6 +32,42 @@ services:
       timeout: 5s
       retries: 10
 
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: friend-live-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-friendlive}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-friendlive-secret}
+    ports:
+      - '9000:9000' # S3 API
+      - '9001:9001' # Web console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Creates the media bucket on startup and makes it publicly readable.
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: friend-live-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
+      mc mb --ignore-existing local/${S3_BUCKET:-friendlive-media} &&
+      mc anonymous set download local/${S3_BUCKET:-friendlive-media}
+      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-friendlive}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-friendlive-secret}
+
   coturn:
     image: coturn/coturn:latest
     container_name: friend-live-coturn
@@ -50,3 +86,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  minio_data:

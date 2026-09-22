@@ -10,6 +10,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { LiveMonitorPage } from './pages/LiveMonitorPage';
 import { FinancePage } from './pages/FinancePage';
 import { PackagesPage } from './pages/PackagesPage';
+import { GiftsPage } from './pages/GiftsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { HomeSectionsPage } from './pages/HomeSectionsPage';
 import { TicketsPage } from './pages/TicketsPage';
@@ -31,6 +32,7 @@ export function App() {
           <Route path="/streams" element={<LiveMonitorPage />} />
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/packages" element={<PackagesPage />} />
+          <Route path="/gifts" element={<GiftsPage />} />
           <Route path="/categories" element={<CategoriesPage />} />
           <Route path="/home-sections" element={<HomeSectionsPage />} />
           <Route path="/tickets" element={<TicketsPage />} />

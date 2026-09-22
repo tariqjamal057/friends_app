@@ -61,13 +61,7 @@ export class AuthService {
         detail: 'Models must register with an email address.',
       });
     }
-    if (dto.role === 'creator' && (creatorInfo?.age ?? 0) < 18) {
-      throw new AppError({
-        status: HttpStatus.BAD_REQUEST,
-        code: ErrorCode.VALIDATION_FAILED,
-        detail: 'Models must be at least 18 years old.',
-      });
-    }
+    // Age validation happens during onboarding (step 1 requires birth date).
 
     const user = await this.prisma.user.create({
       data: {

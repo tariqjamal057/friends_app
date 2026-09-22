@@ -2,7 +2,7 @@
  * Design tokens — single source of truth for the visual language.
  * Exported as both TS objects and (via `styles.css`) CSS custom properties.
  *
- * "Signal & Warmth": broadcast violet + token amber over plum darkness.
+ * "Signal & Warmth": broadcast orchid + token amber over plum darkness.
  *
  * Neutral steps are semantic by convention:
  *   0–100 → page/card surfaces · 200–300 → borders · 400–600 → muted text/icons
@@ -13,10 +13,16 @@
 export const tokens = {
   color: {
     brand: {
-      400: '#a78bfa',
-      500: '#8b5cf6',
-      600: '#7c3aed',
-      700: '#6d28d9',
+      50: '#FFF7FE',
+      100: '#FCEBFB',
+      200: '#F8D3F4',
+      300: '#F1B0EA',
+      400: '#E78BDF',
+      500: '#DA70D6',
+      600: '#C85AC3',
+      700: '#A83E9F',
+      800: '#842F7D',
+      900: '#5B2056',
     },
     accent: {
       400: '#e89b2e',

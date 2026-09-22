@@ -72,12 +72,21 @@ export function DiscoverPage() {
 
   // Real-time discovery: a creator going live re-runs the sections (ordering
   // and placement come from the server); a stream ending flips its card to
-  // the ended state in place without dropping it.
+  // the ended state in place without dropping it; a creator entering/leaving
+  // a private engagement patches the card's badge in place — instantly, with
+  // no refetch and no page reload.
   useStreamEvents({
     onStarted: () => setReloadKey((k) => k + 1),
     onEnded: (roomId) => {
       const mark = (r: Room): Room => (r.id === roomId ? { ...r, status: 'ended' } : r);
       setSections((ss) => ss.map((s) => ({ ...s, items: s.items.map(mark) })));
+    },
+    onPresenceUpdate: ({ userId, status }) => {
+      const patch = (r: Room): Room =>
+        r.creatorId === userId && r.creator.presence !== status
+          ? { ...r, creator: { ...r.creator, presence: status as Room['creator']['presence'] } }
+          : r;
+      setSections((ss) => ss.map((s) => ({ ...s, items: s.items.map(patch) })));
     },
   });
 

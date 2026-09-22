@@ -8,7 +8,8 @@ import type { MessageKind, CreatorStatus, ModerationActionType } from '../enums'
  */
 export interface WsEventMap {
   // C→S
-  'stream:join': { roomId: string };
+  'stream:join': { roomId: string; since?: string; chatOnly?: boolean };
+  'session:join': { sessionId: string; since?: string };
   'stream:leave': { roomId: string };
   'chat:send': { roomId: string; content: string; kind?: MessageKind };
   'chat:typing': { roomId: string; typing: boolean };
@@ -29,7 +30,7 @@ export interface WsEventMap {
   };
   'rtc:pause': { roomId: string };
   'rtc:resume': { roomId: string };
-  'gift:send': { roomId: string; giftId: string };
+  'gift:send': { roomId: string; giftId?: string; amountTokens?: number };
   'session:request': { creatorId: string; type: 'voice' | 'video' };
   'session:accept': { sessionId: string };
   'session:decline': { sessionId: string };
@@ -43,6 +44,11 @@ export interface WsEventMap {
     durationSec?: number;
     reason?: string;
   };
+  'chat:pin': { roomId: string; messageId: string };
+  'chat:unpin': { roomId: string };
+  'chat-request:incoming': { requestId: string; viewerId: string };
+  'chat-request:accepted': { requestId: string; conversationId: string };
+  'chat-request:declined': { requestId: string };
 
   // S→C (discovery channel fans these out to every connected client)
   'stream:started': { roomId: string; room: Room | null };
@@ -65,7 +71,7 @@ export interface WsEventMap {
   };
   'gift:received': {
     roomId: string;
-    giftId: string;
+    giftId: string | null;
     giftName: string;
     iconUrl: string | null;
     senderId: string;
@@ -73,6 +79,8 @@ export interface WsEventMap {
     recipientId: string;
     amountTokens: number;
   };
+  'chat:pinned': { roomId: string; message: Message };
+  'chat:unpinned': { roomId: string };
   'wallet:balance': { balance: number };
   'session:incoming': { sessionId: string; type: 'voice' | 'video'; viewerId: string };
   'session:accepted': { sessionId: string; type?: string };

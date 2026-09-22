@@ -3,6 +3,7 @@ import { HttpStatus } from '@nestjs/common';
 import type { UserPreferences, UserPrivacy } from '@friend-live/contracts';
 import { PrismaService } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.module';
+import { parseTipAmounts, parseIdList } from '../studio/studio.service';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 
@@ -69,10 +70,16 @@ export class UsersService {
   }
 
   async publicProfile(id: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      select: { ...PUBLIC_USER_SELECT, bio: true },
-    });
+    const [user, liveRoom] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id },
+        select: { ...PUBLIC_USER_SELECT, bio: true },
+      }),
+      this.prisma.room.findFirst({
+        where: { creatorId: id, type: 'public', status: { in: ['live', 'paused'] } },
+        select: { id: true },
+      }),
+    ]);
     if (!user) {
       throw new AppError({
         status: HttpStatus.NOT_FOUND,
@@ -80,7 +87,7 @@ export class UsersService {
         detail: 'User not found.',
       });
     }
-    return user;
+    return { ...user, liveRoomId: liveRoom?.id ?? null };
   }
 
   async creatorByHandle(handle: string, viewerId?: string) {
@@ -140,6 +147,10 @@ export class UsersService {
       creatorId: id,
       voiceRatePerMinTokens: rates?.voiceRatePerMinTokens ?? 0,
       videoRatePerMinTokens: rates?.videoRatePerMinTokens ?? 0,
+      giftsEnabled: rates?.giftsEnabled ?? true,
+      customTipAmounts: parseTipAmounts(rates?.customTipAmounts),
+      /** Admin-defined sticker ids the creator selected; null => all active. */
+      enabledGiftIds: rates?.enabledGiftIds ? parseIdList(rates.enabledGiftIds) : null,
     };
   }
 

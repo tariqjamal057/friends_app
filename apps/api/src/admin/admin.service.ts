@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { HttpStatus } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   AdminCategoryRow,
   AdminPayoutRow,
@@ -189,6 +190,80 @@ export class AdminService {
     );
   }
 
+  /** Full onboarding/verification detail for one applicant (admin "View"). */
+  async verificationDetail(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        role: true,
+        status: true,
+        emailVerified: true,
+        createdAt: true,
+        lastLoginAt: true,
+      },
+    });
+    if (!user) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'User not found.' });
+    }
+    const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
+    if (!profile) {
+      throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.USER_NOT_FOUND, detail: 'Creator profile not found.' });
+    }
+    const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: userId } });
+    const followerCount = await this.prisma.follow.count({ where: { creatorId: userId } });
+
+    let socialLinks: Array<{ platform: string; url: string }> = [];
+    try {
+      const parsed = JSON.parse(profile.socialLinks as unknown as string) as unknown;
+      if (Array.isArray(parsed)) socialLinks = parsed as Array<{ platform: string; url: string }>;
+    } catch {
+      socialLinks = [];
+    }
+
+    return {
+      ...user,
+      lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+      createdAt: user.createdAt.toISOString(),
+      profile: {
+        handle: profile.handle,
+        displayName: profile.displayName,
+        bio: profile.bio,
+        avatarUrl: profile.avatarUrl,
+        bannerUrl: profile.bannerUrl,
+        languages: profile.languages,
+        birthDate: profile.birthDate?.toISOString() ?? null,
+        age: profile.birthDate ? Math.floor((Date.now() - profile.birthDate.getTime()) / (365.25 * 24 * 3600 * 1000)) : null,
+        interestedIn: profile.interestedIn,
+        bodyType: profile.bodyType,
+        ethnicity: profile.ethnicity,
+        specifics: profile.specifics,
+        hairColor: profile.hairColor,
+        eyeColor: profile.eyeColor,
+        subculture: profile.subculture,
+        socialLinks,
+        avatarUploadedAt: profile.avatarUrl ? profile.updatedAt.toISOString() : null,
+        idDocumentUrl: profile.idDocumentUrl,
+        idDocumentUploadedAt: profile.idDocumentUploadedAt?.toISOString() ?? null,
+        selfieUrl: profile.selfieUrl,
+        verificationStatus: profile.verificationStatus,
+        onboardingCompleted: profile.onboardingCompleted,
+      },
+      rates: rates
+        ? {
+            privateRatePerMinTokens: rates.privateRatePerMinTokens,
+            exclusivePrivateRatePerMinTokens: rates.exclusivePrivateRatePerMinTokens,
+            spyingRatePerMinTokens: rates.spyingRatePerMinTokens,
+            groupShowRatePerMinTokens: rates.groupShowRatePerMinTokens,
+            ticketShowPriceTokens: rates.ticketShowPriceTokens,
+          }
+        : null,
+      followerCount,
+    };
+  }
+
   async decideVerification(
     actorId: string,
     userId: string,
@@ -205,6 +280,12 @@ export class AdminService {
     }
     const status = decision === 'approve' ? 'verified' : 'rejected';
     await this.prisma.creatorProfile.update({ where: { userId }, data: { verificationStatus: status } });
+    // Approving completes model onboarding; rejecting frees the account so it
+    // can be revised and resubmitted — either way they can log in again.
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { status: 'active' },
+    });
     await this.audit.log({
       actorId,
       action: `admin.verification_${decision}`,
@@ -495,6 +576,63 @@ export class AdminService {
   }
 
   // --- Packages & categories ---
+
+  // --- Platform tip/gift stickers (GiftCatalog) ---
+
+  async gifts() {
+    return this.prisma.giftCatalog.findMany({ orderBy: { sortOrder: 'asc' } });
+  }
+
+  async createGift(actorId: string, input: { name: string; iconUrl?: string; tokenPrice: number; active?: boolean; sortOrder?: number }, ip?: string) {
+    const max = await this.prisma.giftCatalog.aggregate({ _max: { sortOrder: true } });
+    const gift = await this.prisma.giftCatalog.create({
+      data: {
+        name: input.name,
+        iconUrl: input.iconUrl ?? '🎁',
+        tokenPrice: Math.round(input.tokenPrice),
+        active: input.active ?? true,
+        sortOrder: input.sortOrder ?? (max._max.sortOrder ?? 0) + 1,
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.create_gift', entityType: 'gift_catalog', entityId: gift.id, meta: input, ip });
+    return gift;
+  }
+
+  async updateGift(
+    actorId: string,
+    id: string,
+    input: Partial<{ name: string; iconUrl: string; tokenPrice: number; active: boolean; sortOrder: number }>,
+    ip?: string,
+  ) {
+    const gift = await this.prisma.giftCatalog.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl } : {}),
+        ...(input.tokenPrice !== undefined ? { tokenPrice: Math.round(input.tokenPrice) } : {}),
+        ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      },
+    });
+    await this.audit.log({ actorId, action: 'admin.update_gift', entityType: 'gift_catalog', entityId: id, meta: input, ip });
+    return gift;
+  }
+
+  async deleteGift(actorId: string, id: string, ip?: string) {
+    try {
+      await this.prisma.giftCatalog.delete({ where: { id } });
+    } catch (err) {
+      // Referenced by historical tip rows — deactivate instead of hard delete.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+        await this.prisma.giftCatalog.update({ where: { id }, data: { active: false } });
+      } else {
+        throw err;
+      }
+    }
+    await this.audit.log({ actorId, action: 'admin.delete_gift', entityType: 'gift_catalog', entityId: id, ip });
+    return { ok: true };
+  }
+
 
   async packages() {
     return this.prisma.tokenPackage.findMany({ orderBy: { sortOrder: 'asc' } });

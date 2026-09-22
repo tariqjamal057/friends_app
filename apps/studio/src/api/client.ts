@@ -25,7 +25,13 @@ export const api = new ApiClient({
   },
 });
 
-/** Raw multipart upload (govt ID documents). Returns the served file URL. */
+/** Resolve a stored media path (e.g. /uploads/x.jpg) against the API origin. */
+export function mediaUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  const base = api.baseUrl.replace(/\/api\/v1$/, '');
+  return `${base}${path}`;
+}
+
 export async function uploadFile(file: File): Promise<string> {
   const form = new FormData();
   form.append('file', file);

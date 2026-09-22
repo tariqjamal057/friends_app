@@ -82,6 +82,15 @@ export interface AdminLiveStreamRow {
   creator: { id: string; handle: string | null; displayName: string | null };
 }
 
+export interface AdminGiftOption {
+  id: string;
+  name: string;
+  iconUrl?: string | null;
+  tokenPrice: number;
+  active: boolean;
+  sortOrder: number;
+}
+
 export const adminApi = {
   // Users
   users: (params: { query?: string; role?: string; status?: string; cursor?: string } = {}) =>
@@ -92,6 +101,48 @@ export const adminApi = {
 
   // Verification
   verification: (status?: string) => api.get<VerificationRequestRow[]>('/admin/verification', status ? { status } : undefined),
+  verificationDetail: (userId: string) =>
+    api.get<{
+      id: string;
+      email?: string | null;
+      phone?: string | null;
+      role: string;
+      status: string;
+      emailVerified: boolean;
+      createdAt: string;
+      lastLoginAt?: string | null;
+      profile: {
+        handle: string;
+        displayName: string;
+        bio?: string | null;
+        avatarUrl?: string | null;
+        bannerUrl?: string | null;
+        languages: string[];
+        birthDate?: string | null;
+        age?: number | null;
+        interestedIn: string[];
+        bodyType?: string | null;
+        ethnicity?: string | null;
+        specifics: string[];
+        hairColor?: string | null;
+        eyeColor?: string | null;
+        subculture?: string | null;
+        socialLinks: Array<{ platform: string; url: string }>;
+        idDocumentUrl?: string | null;
+        idDocumentUploadedAt?: string | null;
+        selfieUrl?: string | null;
+        verificationStatus: string;
+        onboardingCompleted: boolean;
+      };
+      rates?: {
+        privateRatePerMinTokens: number;
+        exclusivePrivateRatePerMinTokens: number;
+        spyingRatePerMinTokens: number;
+        groupShowRatePerMinTokens: number;
+        ticketShowPriceTokens: number;
+      } | null;
+      followerCount: number;
+    }>(`/admin/verification/${userId}`),
   decideVerification: (userId: string, decision: 'approve' | 'reject', note?: string) =>
     api.post<{ ok: boolean; verificationStatus: string }>(`/admin/verification/${userId}`, { decision, note }),
 
@@ -129,6 +180,13 @@ export const adminApi = {
     api.post<TokenPackage>('/admin/packages', input),
   updatePackage: (id: string, input: Partial<{ name: string; tokens: number; bonusTokens: number; priceInr: number; popular: boolean; active: boolean; sortOrder: number }>) =>
     api.patch<TokenPackage>(`/admin/packages/${id}`, input),
+  // Platform tip stickers (GiftCatalog; creators pick from these).
+  gifts: () => api.get<AdminGiftOption[]>('/admin/gifts'),
+  createGift: (input: { name: string; iconUrl?: string; tokenPrice: number; active?: boolean; sortOrder?: number }) =>
+    api.post<AdminGiftOption>('/admin/gifts', input),
+  updateGift: (id: string, input: Partial<{ name: string; iconUrl: string; tokenPrice: number; active: boolean; sortOrder: number }>) =>
+    api.patch<AdminGiftOption>(`/admin/gifts/${id}`, input),
+  deleteGift: (id: string) => api.delete<{ ok: boolean }>(`/admin/gifts/${id}`),
   categories: () => api.get<AdminCategoryRow[]>('/admin/categories'),
   createCategory: (input: { name: string; icon?: string; accentColor?: string }) =>
     api.post<AdminCategoryRow>('/admin/categories', input),

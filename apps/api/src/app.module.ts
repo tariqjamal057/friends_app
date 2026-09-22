@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
 import { CallsModule } from './calls/calls.module';
 import { ChatModule } from './chat/chat.module';
+import { ChatRequestsModule } from './chat-requests/chat-requests.module';
 import { EventsModule } from './events/events.module';
 import { GiftsModule } from './gifts/gifts.module';
 import { HelpModule } from './help/help.module';
@@ -23,6 +24,7 @@ import { RedisModule } from './redis/redis.module';
 import { ReportsModule } from './reports/reports.module';
 import { ScheduleModule } from './schedule/schedule.module';
 import { SessionsModule } from './sessions/sessions.module';
+import { StorageModule } from './storage/storage.module';
 import { StreamsModule } from './streams/streams.module';
 import { StudioModule } from './studio/studio.module';
 import { SupportModule } from './support/support.module';
@@ -49,6 +51,7 @@ import { UploadsModule } from './uploads/uploads.module';
     ScheduleModule,
     CallsModule,
     ChatModule,
+    ChatRequestsModule,
     EventsModule,
     AdminModule,
     WalletModule,
@@ -61,6 +64,7 @@ import { UploadsModule } from './uploads/uploads.module';
     ReportsModule,
     HelpModule,
     SupportModule,
+    StorageModule,
     UploadsModule,
   ],
 })

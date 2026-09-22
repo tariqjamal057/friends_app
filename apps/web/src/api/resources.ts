@@ -58,6 +58,20 @@ export const usersApi = {
   sessionRates: (id: string) => api.get<SessionRates>(`/users/${id}/session-rates`),
 };
 
+export interface ChatRequestStatus {
+  id: string;
+  status: 'requested' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+export const chatRequestsApi = {
+  /** Ask the creator to chat privately. */
+  request: (creatorId: string) =>
+    api.post<ChatRequestStatus>('/chat-requests', { creatorId }),
+  /** Latest private-chat request state for this creator pair. */
+  status: (creatorId: string) => api.get<ChatRequestStatus | null>(`/chat-requests/mine`, { creatorId }),
+};
+
 export const categoriesApi = {
   list: () => api.get<Category[]>('/categories'),
   tree: () => api.get<CategoryNode[]>('/categories/tree'),

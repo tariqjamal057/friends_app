@@ -6,6 +6,9 @@ import { RegisterPage } from './pages/RegisterPage';
 import { ConsolePage } from './pages/ConsolePage';
 import { BroadcasterRoomPage } from './pages/BroadcasterRoomPage';
 import { SessionCallPage } from './pages/SessionCallPage';
+import { OnboardingPage } from './pages/OnboardingWizardPage';
+
+import { PendingApprovalPage } from './pages/PendingApprovalPage';
 
 export function App() {
   return (
@@ -14,6 +17,8 @@ export function App() {
       <Route path="/register" element={<RegisterPage />} />
 
       <Route element={<ProtectedRoute />}>
+        <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/pending-approval" element={<PendingApprovalPage />} />
         <Route element={<StudioShell />}>
           <Route path="/" element={<ConsolePage />} />
           <Route path="/live/:roomId" element={<BroadcasterRoomPage />} />
@@ -30,7 +35,6 @@ export function App() {
           <Route path="/moderation" element={<Navigate to="/?tab=controls" replace />} />
           <Route path="/earnings" element={<Navigate to="/?tab=money" replace />} />
           <Route path="/sessions" element={<Navigate to="/?tab=money" replace />} />
-          <Route path="/onboarding" element={<Navigate to="/?tab=details" replace />} />
         </Route>
       </Route>
 

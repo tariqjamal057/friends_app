@@ -11,6 +11,7 @@ export type UserRole = (typeof UserRole)[keyof typeof UserRole];
 
 export const UserStatus = {
   active: 'active',
+  pending_approval: 'pending_approval',
   restricted: 'restricted',
   suspended: 'suspended',
   banned: 'banned',

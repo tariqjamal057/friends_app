@@ -1,4 +1,7 @@
 import type {
+  ChatRequest,
+  GiftCatalogItem,
+  Message,
   MembershipPlan,
   Notification,
   PrivateSession,
@@ -54,6 +57,70 @@ export const authApi = {
   },
 };
 
+// --- Model onboarding wizard ---
+
+export interface OnboardingDraft {
+  userId?: string;
+  displayName: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  languages: string[];
+  birthDate?: string | null;
+  interestedIn: string[];
+  bodyType?: string | null;
+  ethnicity?: string | null;
+  specifics: string[];
+  hairColor?: string | null;
+  eyeColor?: string | null;
+  subculture?: string | null;
+  socialLinks: Array<{ platform: string; url: string }>;
+  idDocumentUrl?: string | null;
+  selfieUrl?: string | null;
+  onboardingCompleted: boolean;
+  verificationStatus: string;
+  rates: {
+    privateRatePerMinTokens: number;
+    exclusivePrivateRatePerMinTokens: number;
+    spyingRatePerMinTokens: number;
+    groupShowRatePerMinTokens: number;
+    ticketShowPriceTokens: number;
+  };
+}
+
+export interface OnboardingProfileInput {
+  displayName?: string;
+  bio?: string;
+  languages?: string[];
+  birthDate?: string;
+  interestedIn?: string[];
+  bodyType?: string;
+  ethnicity?: string;
+  specifics?: string[];
+  hairColor?: string;
+  eyeColor?: string;
+  subculture?: string;
+  socialLinks?: Array<{ platform: string; url: string }>;
+  avatarUrl?: string;
+  bannerUrl?: string;
+}
+
+export interface OnboardingRatesInput {
+  privateRatePerMinTokens?: number;
+  exclusivePrivateRatePerMinTokens?: number;
+  spyingRatePerMinTokens?: number;
+  groupShowRatePerMinTokens?: number;
+  ticketShowPriceTokens?: number;
+}
+
+export const onboardingApi = {
+  draft: () => api.get<OnboardingDraft>('/studio/onboarding'),
+  saveProfile: (input: OnboardingProfileInput) => api.put('/studio/profile', input),
+  saveRates: (input: OnboardingRatesInput) => api.put('/studio/rates', input),
+  submit: (input: { documentUrl?: string; selfieUrl?: string } = {}) =>
+    api.post<{ ok: boolean }>('/studio/onboarding/submit', input),
+};
+
 export interface StudioOverview {
   displayName: string;
   handle: string;
@@ -70,6 +137,9 @@ export interface CreatorRates {
   videoRatePerMinTokens: number;
   groupRoomPriceTokens: number;
   giftsEnabled: boolean;
+  customTipAmounts: Array<{ amountTokens: number; label?: string; iconUrl?: string | null }>;
+  /** Creator-selected admin sticker ids; null = all platform stickers enabled. */
+  enabledGiftIds: string[] | null;
   scheduleLeadMinutes: number;
 }
 
@@ -185,4 +255,36 @@ export const notificationsApi = {
   list: () => api.get<Notification[]>('/notifications'),
   read: (id: string) => api.patch<Notification>(`/notifications/${id}/read`),
   readAll: () => api.post<{ ok: boolean }>('/notifications/read-all'),
+};
+
+export interface ConversationSummary {
+  id: string;
+  lastMessageAt: string | null;
+  peer: { id: string; email: string; avatarUrl: string | null } | null;
+  lastMessage: { content: string; createdAt: string; senderId: string } | null;
+}
+
+export const giftsApi = {
+  /** Platform stickers (admin-defined standard tip options). */
+  catalog: () => api.get<GiftCatalogItem[]>('/gifts/catalog'),
+};
+
+export const chatRequestsApi = {  pending: () => api.get<ChatRequest[]>('/chat-requests/pending'),
+  accept: (id: string) =>
+    api.post<{ id: string; status: string; conversationId?: string | null }>(
+      `/chat-requests/${id}/accept`,
+      {},
+    ),
+  decline: (id: string) =>
+    api.post<{ id: string; status: string; conversationId?: string | null }>(
+      `/chat-requests/${id}/decline`,
+      {},
+    ),
+};
+
+export const messagesApi = {
+  messages: (conversationId: string) =>
+    api.get<{ items: Message[] }>(`/conversations/${conversationId}/messages`),
+  send: (conversationId: string, content: string) =>
+    api.post<Message>(`/conversations/${conversationId}/messages`, { content, kind: 'text' }),
 };

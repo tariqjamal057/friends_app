@@ -81,17 +81,31 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
 
   /** Refresh the Redis heartbeat TTL without changing the current mode. */
   async heartbeat(userId: string) {
+    const current = await this.getStatus(userId);
+    // Engagement statuses are owned by the mode machine (enterPrivate /
+    // exitToPublic). Never rewrite them from a heartbeat: a creator inside a
+    // private group or 1:1 call still has live/paused rooms, so treating any
+    // room as "live" evidence would flip their status back mid-engagement
+    // and un-pause the public overlay for everyone watching it.
+    if (ACTIVITY_STATUSES.includes(current)) {
+      await this.cacheStatus(userId, current);
+      return;
+    }
     // Self-heal a presence cache that drifted to a base state while the
-    // creator is actually broadcasting (TTL lapse, crash-sweep reset):
-    // an active room is the source of truth, not the cached flag.
-    const activeRoom = await this.activeRoomId(userId);
-    if (activeRoom) {
-      const current = await this.getStatus(userId);
-      if (current !== 'live') await this.setStatus(userId, 'live', activeRoom);
+    // creator is actually broadcasting publicly (TTL lapse, crash-sweep
+    // reset): a LIVE public room is the source of truth here. A paused public
+    // room alone proves nothing — that is exactly what a private engagement
+    // leaves behind.
+    const publicLiveRoom = await this.prisma.room.findFirst({
+      where: { creatorId: userId, type: 'public', status: 'live' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (publicLiveRoom) {
+      if (current !== 'live') await this.setStatus(userId, 'live', publicLiveRoom.id);
       else await this.cacheStatus(userId, current);
       return;
     }
-    const current = await this.getStatus(userId);
     if (current === 'offline') {
       // Studio just opened: re-assert persisted availability so an
       // "Online" creator becomes visible again without a manual toggle.
@@ -109,16 +123,6 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     await this.cacheStatus(userId, current);
   }
 
-  /** An engagement room this creator is currently broadcasting (if any). */
-  private async activeRoomId(userId: string): Promise<string | null> {
-    const room = await this.prisma.room.findFirst({
-      where: { creatorId: userId, status: { in: ['live', 'paused'] } },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true },
-    });
-    return room?.id ?? null;
-  }
-
   async getStatus(userId: string): Promise<CreatorStatus> {
     const cached = await this.redis.client.get(PRESENCE_KEY(userId));
     if (cached) return cached as CreatorStatus;
@@ -128,6 +132,33 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
       select: { presence: true },
     });
     return profile?.presence ?? 'offline';
+  }
+
+  /**
+   * Batch lookup for socket subscriptions: hydrating a live grid must return
+   * the creator's CURRENT status, not the provider's offline default, so a
+   * card never renders as plain "LIVE" while its creator is in a private
+   * engagement. Redis first (fresh), DB fallback for expired keys.
+   */
+  async getManyStatuses(userIds: string[]): Promise<Record<string, CreatorStatus>> {
+    const uniq = [...new Set(userIds.filter(Boolean))];
+    if (uniq.length === 0) return {};
+    const keys = uniq.map((id) => PRESENCE_KEY(id));
+    const cached = await this.redis.client.mget(...keys);
+    const missing: string[] = [];
+    const out: Record<string, CreatorStatus> = {};
+    uniq.forEach((id, i) => {
+      if (cached[i]) out[id] = cached[i] as CreatorStatus;
+      else missing.push(id);
+    });
+    if (missing.length > 0) {
+      const profiles = await this.prisma.creatorProfile.findMany({
+        where: { userId: { in: missing } },
+        select: { userId: true, presence: true },
+      });
+      for (const p of profiles) out[p.userId] = p.presence;
+    }
+    return out;
   }
 
   /**

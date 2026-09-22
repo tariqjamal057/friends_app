@@ -15,6 +15,10 @@ export function reactConfig({ port = 5173, name = 'friend-live', src } = {}) {
           target: process.env.VITE_API_URL ?? 'http://localhost:3001',
           changeOrigin: true,
         },
+        '/uploads': {
+          target: process.env.VITE_API_URL ?? 'http://localhost:3001',
+          changeOrigin: true,
+        },
         '/socket.io': {
           target: process.env.VITE_API_URL ?? 'http://localhost:3001',
           ws: true,

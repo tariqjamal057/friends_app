@@ -18,6 +18,7 @@ enum UserRole {
 
 enum UserStatus {
   active
+  pending_approval
   restricted
   suspended
   banned
@@ -261,6 +262,8 @@ model User {
   paymentOrders   PaymentOrder[]
   giftsSent       Gift[]    @relation("giftSender")
   giftsReceived   Gift[]    @relation("giftRecipient")
+  chatRequestCreator ChatRequest[] @relation("chatRequestCreator")
+  chatRequestViewer  ChatRequest[] @relation("chatRequestViewer")
   sessionsAsCreator PrivateSession[] @relation("sessionCreator")
   sessionsAsViewer  PrivateSession[] @relation("sessionViewer")
   memberships     Membership[]
@@ -347,6 +350,14 @@ model CreatorProfile {
   ethnicity          String?
   bodyType           String?
   hairColor          String?
+  eyeColor           String?
+  subculture         String?
+  birthDate          DateTime?
+  interestedIn       String[]             @default([])
+  specifics          String[]             @default([])
+  socialLinks        Json                 @default("[]")
+  selfieUrl          String?
+  onboardingCompleted Boolean             @default(false)
   idDocumentUrl      String?
   idDocumentUploadedAt DateTime?
   privateShows       Boolean            @default(false)
@@ -366,8 +377,18 @@ model CreatorRates {
   creator                 User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   voiceRatePerMinTokens   Int    @default(0)
   videoRatePerMinTokens   Int    @default(0)
+  privateRatePerMinTokens Int    @default(0)
+  exclusivePrivateRatePerMinTokens Int @default(0)
+  spyingRatePerMinTokens  Int    @default(0)
+  groupShowRatePerMinTokens Int  @default(0)
+  ticketShowPriceTokens   Int    @default(0)
   groupRoomPriceTokens    Int    @default(0)
   giftsEnabled            Boolean @default(true)
+  // JSON array of creator-selected *platform* gift ids (admin-defined
+  // stickers); null means every active catalog gift is offered.
+  enabledGiftIds          String?
+  // JSON array of creator-defined tip presets: [{amountTokens, label?, iconUrl?}]
+  customTipAmounts        String?
   scheduleLeadMinutes     Int    @default(5)
 
   @@map("creator_rates")
@@ -651,12 +672,12 @@ model Gift {
   roomId         String
   senderId       String
   recipientId    String
-  giftId         String
+  giftId         String?
   amountTokens   Int
   idempotencyKey String      @unique
   sender         User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient      User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  gift           GiftCatalog @relation(fields: [giftId], references: [id])
+  gift           GiftCatalog? @relation(fields: [giftId], references: [id])
   createdAt      DateTime    @default(now())
 
   @@index([roomId])
@@ -729,6 +750,22 @@ model Membership {
   @@index([userId])
   @@index([planId])
   @@map("memberships")
+}
+
+/// Private-chat request from a viewer to a creator (accepted opens a DM).
+model ChatRequest {
+  id        String   @id @default(uuid())
+  creatorId String
+  viewerId  String
+  creator   User     @relation("chatRequestCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  viewer    User     @relation("chatRequestViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  status    String   @default("requested")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([creatorId, viewerId])
+  @@index([creatorId, status])
+  @@map("chat_requests")
 }
 
 model Notification {

@@ -18,6 +18,56 @@ class CreateSubcategoryDto {
   slug?: string;
 }
 
+class CreateGiftDto {
+  @IsString()
+  @MaxLength(60)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  iconUrl?: string;
+
+  @IsInt()
+  @Min(1)
+  tokenPrice!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
+
+class UpdateGiftDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  iconUrl?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  tokenPrice?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
+
 class UpdateSubcategoryDto {
   @IsOptional()
   @IsString()
@@ -352,6 +402,12 @@ export class AdminController {
     return this.admin.verificationQueue(status);
   }
 
+  @Get('verification/:userId')
+  @Roles('admin', 'moderator')
+  verificationDetail(@Param('userId') userId: string) {
+    return this.admin.verificationDetail(userId);
+  }
+
   @Post('verification/:userId')
   @Roles('admin', 'moderator')
   decideVerification(
@@ -416,6 +472,32 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.admin.updatePayout(user.id, id, dto, req.ip);
+  }
+
+  // --- Platform tip/gift stickers ---
+
+  @Get('gifts')
+  @Roles('admin')
+  gifts() {
+    return this.admin.gifts();
+  }
+
+  @Post('gifts')
+  @Roles('admin')
+  createGift(@CurrentUser() user: AuthUser, @Body() dto: CreateGiftDto, @Req() req: Request) {
+    return this.admin.createGift(user.id, dto, req.ip);
+  }
+
+  @Patch('gifts/:id')
+  @Roles('admin')
+  updateGift(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateGiftDto, @Req() req: Request) {
+    return this.admin.updateGift(user.id, id, dto, req.ip);
+  }
+
+  @Delete('gifts/:id')
+  @Roles('admin')
+  deleteGift(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.admin.deleteGift(user.id, id, req.ip);
   }
 
   // --- Packages ---

@@ -1,10 +1,13 @@
-import { BadRequestException, Controller, Post, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, Post, UseInterceptors, Optional, Inject } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UploadedFile } from '@nestjs/common';
-import { diskStorage } from 'multer';
+import { ConfigService } from '@nestjs/config';
+import { memoryStorage } from 'multer';
 import { extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { StorageService } from '../storage/storage.service';
 
 const ALLOWED_MIME = new Set([
   'image/jpeg',
@@ -26,16 +29,23 @@ export function uploadsDir(): string {
  * Public upload endpoint (restricted by MIME + size). It must stay open for
  * pre-auth flows such as model registration govt-ID upload; in production
  * front it with a rate limiter / captcha.
+ *
+ * STORAGE_DRIVER controls where files end up:
+ *  - local (default): disk under UPLOAD_DIR, served statically at /uploads/<key>.
+ *  - s3: forwarded to an S3-compatible store (MinIO in dev, real S3 later);
+ *    the response URL points at the object store.
  */
 @Controller('uploads')
 export class UploadsController {
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() @Inject(StorageService) private readonly storage?: StorageService,
+  ) {}
+
   @Post()
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: (_req, _file, cb) => cb(null, uploadsDir()),
-        filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname).toLowerCase()}`),
-      }),
+      storage: memoryStorage(),
       limits: { fileSize: MAX_FILE_SIZE },
       fileFilter: (_req, file, cb) => {
         if (!ALLOWED_MIME.has(file.mimetype)) {
@@ -46,10 +56,26 @@ export class UploadsController {
       },
     }),
   )
-  upload(@UploadedFile() file?: Express.Multer.File) {
+  async upload(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded. Send multipart/form-data with a "file" field.');
     }
-    return { url: `/uploads/${file.filename}`, size: file.size, mime: file.mimetype };
+    const key = `${randomUUID()}${extname(file.originalname).toLowerCase()}`;
+    const driver = (this.config.get<string>('STORAGE_DRIVER') ?? 'local').toLowerCase();
+
+    if (driver === 's3') {
+      if (!this.storage) {
+        throw new BadRequestException('Storage driver misconfigured.');
+      }
+      const url = await this.storage.putKey(key, {
+        buffer: file.buffer,
+        size: file.size,
+        mimetype: file.mimetype,
+      });
+      return { url, size: file.size, mime: file.mimetype };
+    }
+
+    await writeFile(join(uploadsDir(), key), file.buffer);
+    return { url: `/uploads/${key}`, size: file.size, mime: file.mimetype };
   }
 }

@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 const CATEGORIES = [
   { name: 'Girls', slug: 'girls', icon: '👩', accentColor: '#ec4899', sortOrder: 1 },
   { name: 'Couple', slug: 'couple', icon: '👫', accentColor: '#f43f5e', sortOrder: 2 },
-  { name: 'Gay', slug: 'gay', icon: '🌈', accentColor: '#8b5cf6', sortOrder: 3 },
+  { name: 'Gay', slug: 'gay', icon: '🌈', accentColor: '#C85AC3', sortOrder: 3 },
   { name: 'Trans', slug: 'trans', icon: '⚧', accentColor: '#06b6d4', sortOrder: 4 },
 ];
 

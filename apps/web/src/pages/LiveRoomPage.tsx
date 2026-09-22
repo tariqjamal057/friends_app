@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Gift as GiftIcon, SendHorizontal, Smile } from 'lucide-react';
+import { Gift as GiftIcon, Pin, SendHorizontal, Smile } from 'lucide-react';
 import {
   Button,
   ChatMessage,
@@ -18,9 +18,11 @@ import {
 } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
 import type { Room } from '@friend-live/contracts';
-import { discoveryApi, giftsApi, reportsApi, streamsApi, usersApi, sessionsApi } from '../api/resources';
+import type { ChatRequestStatus } from '../api/resources';
+import { discoveryApi, giftsApi, reportsApi, streamsApi, usersApi, sessionsApi, chatRequestsApi, conversationsApi } from '../api/resources';
 import { useApi } from '../lib/useApi';
 import { useLiveRoom } from '../lib/useLiveRoom';
+import { getLiveSocket } from '../lib/liveSocket';
 import { useWallet } from '../lib/useWallet';
 import { useAuth } from '../auth/AuthContext';
 import { VideoPlayer } from '@friend-live/ui';
@@ -36,6 +38,7 @@ export function LiveRoomPage() {
     state,
     viewerCount,
     messages,
+    pinnedMessage,
     sendMessage,
     sendGift,
     topTippers,
@@ -69,6 +72,16 @@ export function LiveRoomPage() {
   const [giftsOpen, setGiftsOpen] = useState(false);
   const [sendingGift, setSendingGift] = useState<string | null>(null);
   const { data: giftCatalog } = useApi(() => giftsApi.catalog(), []);
+  // Private-chat request state for this creator pair (chat invite, not a
+  // video-call request — those ride on `sessionEvent` / pendingSession).
+  const { data: chatRequestRow, setData: setChatRequestRow } = useApi(
+    async () => (room?.creatorId ? chatRequestsApi.status(room.creatorId) : null),
+    [room?.creatorId],
+  );
+  const [chatRequestStatus, setChatRequestStatus] = useState<ChatRequestStatus['status'] | null>(null);
+  useEffect(() => {
+    setChatRequestStatus(chatRequestRow?.status ?? null);
+  }, [chatRequestRow]);
   const related = useApi(() => discoveryApi.recommendations(room?.creatorId ?? undefined), [room?.creatorId]);
 
   // Media is only ever mounted while the public stream is actually live:
@@ -82,6 +95,52 @@ export function LiveRoomPage() {
   useEffect(() => {
     refetchGroups();
   }, [groupNonce, refetchGroups]);
+
+  // Private-chat request lifecycle (accepted opens the DM thread).
+  useEffect(() => {
+    const socket = getLiveSocket();
+    const onAccepted = (p: { conversationId?: string }) => {
+      setChatRequestStatus('accepted');
+      setChatRequestRow((prev) => (prev ? { ...prev, status: 'accepted' } : prev));
+      if (p.conversationId) {
+        toast('The creator accepted your chat request.', 'success');
+        navigate(`/messages/${p.conversationId}`);
+      }
+    };
+    const onDeclined = () => {
+      setChatRequestStatus('declined');
+      setChatRequestRow((prev) => (prev ? { ...prev, status: 'declined' } : prev));
+      toast('The creator declined the chat request.', 'info');
+    };
+    socket.on('chat-request:accepted', onAccepted);
+    socket.on('chat-request:declined', onDeclined);
+    return () => {
+      socket.off('chat-request:accepted', onAccepted);
+      socket.off('chat-request:declined', onDeclined);
+    };
+  }, [navigate, setChatRequestRow, toast]);
+
+  async function requestPrivateChat() {
+    if (!room?.creatorId || chatRequestStatus === 'requested') return;
+    try {
+      const row = await chatRequestsApi.request(room.creatorId);
+      setChatRequestRow(row);
+      setChatRequestStatus(row.status);
+      toast('Chat request sent — the creator will respond.', 'info');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not send chat request.', 'error');
+    }
+  }
+
+  async function openPrivateChat() {
+    if (!room?.creatorId) return;
+    try {
+      const conversation = await conversationsApi.open(room.creatorId);
+      navigate(`/messages/${conversation.id}`);
+    } catch {
+      toast('Could not open the chat. Try again.', 'error');
+    }
+  }
 
   useEffect(() => {
     if (sessionEvent) setPendingSession(null);
@@ -180,6 +239,32 @@ export function LiveRoomPage() {
     setDraft('');
   }
 
+  async function handleSendCustomTip(amountTokens: number) {
+    if (balance < amountTokens) {
+      setGiftsOpen(false);
+      setInsufficientPrice(amountTokens);
+      setShowInsufficient(true);
+      return;
+    }
+    setSendingGift(`custom:${amountTokens}`);
+    try {
+      const res = await sendGift(null, amountTokens);
+      if (res.ok) {
+        setGiftsOpen(false);
+        return;
+      }
+      if ((res.error ?? '').toUpperCase().includes('BALANCE')) {
+        setGiftsOpen(false);
+        setInsufficientPrice(amountTokens);
+        setShowInsufficient(true);
+      } else {
+        toast(res.error ?? 'Could not send tip.', 'error');
+      }
+    } finally {
+      setSendingGift(null);
+    }
+  }
+
   async function handleSendGift(giftId: string, priceTokens: number) {
     setSendingGift(giftId);
     try {
@@ -228,6 +313,14 @@ export function LiveRoomPage() {
           <span className="fl-badge fl-badge--neutral">Connection: {state === 'reconnecting' ? 'Reconnecting' : 'Good'}</span>
         </div>
       </header>
+      {pinnedMessage ? (
+        <div className="fl-live-room__pinned-banner" role="status">
+          <Pin size={13} strokeWidth={1.8} aria-hidden="true" />
+          <span className="fl-live-room__pinned-text">
+            {pinnedMessage.kind === 'gift' ? 'A tip was pinned' : pinnedMessage.content}
+          </span>
+        </div>
+      ) : null}
 
       <div className="fl-live-room__main">
         <section className="fl-live-room__media-column">
@@ -384,6 +477,23 @@ export function LiveRoomPage() {
             <div className="fl-live-room__chat-tabs">
               <button className="fl-live-room__chip fl-live-room__chip--active" type="button">Public chat</button>
               <button className="fl-live-room__chip" type="button">Private messages</button>
+              {chatRequestStatus === 'accepted' ? (
+                <button className="fl-live-room__chip fl-live-room__chip--active" type="button" onClick={() => void openPrivateChat()}>
+                  Open private chat
+                </button>
+              ) : chatRequestStatus === 'requested' ? (
+                <button className="fl-live-room__chip" type="button" disabled style={{ opacity: 0.6, cursor: 'default' }}>
+                  Chat requested ✓
+                </button>
+              ) : chatRequestStatus === 'declined' ? (
+                <button className="fl-live-room__chip" type="button" onClick={() => void requestPrivateChat()}>
+                  Request chat again
+                </button>
+              ) : (
+                <button className="fl-live-room__chip" type="button" onClick={() => void requestPrivateChat()}>
+                  Request chat
+                </button>
+              )}
             </div>
             <span className="fl-hint">Chat open</span>
           </div>
@@ -443,6 +553,25 @@ export function LiveRoomPage() {
               ))
             )}
             </div>
+            {(rates?.giftsEnabled !== false && (rates?.customTipAmounts?.length ?? 0) > 0) ? (
+              <div className="fl-live-room__sticker-row" aria-label="Quick tip stickers">
+                {(rates?.customTipAmounts ?? []).map((tip) => (
+                  <button
+                    key={`quick-${tip.amountTokens}`}
+                    type="button"
+                    className="fl-live-room__sticker"
+                    title={`${tip.label ?? 'Tip'} — ${tip.amountTokens} tokens`}
+                    disabled={sendingGift !== null}
+                    onClick={() => void handleSendCustomTip(tip.amountTokens)}
+                  >
+                    <span aria-hidden style={{ fontSize: 18 }}>
+                      {tip.iconUrl ?? '💠'}
+                    </span>
+                    <span className="fl-live-room__sticker-price">{tip.amountTokens}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="fl-live-room__chat-composer">
             <IconButton label="Add emoji" onClick={() => setDraft((value) => `${value} :)`)}>
               <Smile size={16} strokeWidth={2} aria-hidden="true" />
@@ -586,15 +715,28 @@ export function LiveRoomPage() {
             Tips appear in the room chat and celebrate on the stream. Balance:{' '}
             <strong>{balance.toLocaleString()} tokens</strong>
           </p>
-          {(giftCatalog ?? []).length === 0 ? (
-            <span className="fl-muted">Loading gifts…</span>
-          ) : (
-            <GiftPicker
-              catalog={giftCatalog ?? []}
-              disabled={sendingGift !== null}
-              onSend={(gift) => void handleSendGift(gift.id, gift.tokenPrice)}
-            />
-          )}
+          {rates?.giftsEnabled === false ? (
+            <span className="fl-muted">This creator has disabled tips.</span>
+          ) : (() => {
+            // Creator-curated platform stickers: null selection = all active.
+            const catalog = (giftCatalog ?? []).filter(
+              (g) =>
+                !rates?.enabledGiftIds ||
+                rates.enabledGiftIds.length === 0 ||
+                rates.enabledGiftIds.includes(g.id),
+            );
+            return catalog.length === 0 && (rates?.customTipAmounts?.length ?? 0) === 0 ? (
+              <span className="fl-muted">This creator offers no tip options.</span>
+            ) : (
+              <GiftPicker
+                catalog={catalog}
+                customAmounts={rates?.customTipAmounts ?? []}
+                disabled={sendingGift !== null}
+                onSend={(gift) => void handleSendGift(gift.id, gift.tokenPrice)}
+                onSendCustom={(amountTokens) => void handleSendCustomTip(amountTokens)}
+              />
+            );
+          })()}
           <Button size="sm" variant="ghost" onClick={() => navigate('/wallet/buy')}>
             Need more tokens?
           </Button>

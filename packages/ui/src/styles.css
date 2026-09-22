@@ -1,7 +1,7 @@
 /* ==========================================================================
    Friend Live design system — "Signal & Warmth"
    Single stylesheet consumed by web/studio/admin. Tokens are mirrored from
-   tokens.ts. A live venue at night: broadcast violet (signal) + token
+   tokens.ts. A live venue at night: broadcast orchid (signal) + token
    amber (money) over plum darkness. The pulsing dot is the identity and
    is reserved for things that are truly live.
    Dark mode re-maps the ramps under [data-theme='dark']; media surfaces use
@@ -9,11 +9,17 @@
    ========================================================================== */
 
 :root {
-  /* Palette — Signal & Warmth (light) */
-  --fl-brand-400: #a78bfa;
-  --fl-brand-500: #8b5cf6;
-  --fl-brand-600: #7c3aed;
-  --fl-brand-700: #6d28d9;
+  /* Palette — Signal & Warmth (light) · Orchid ramp */
+  --fl-brand-50: #FFF7FE;
+  --fl-brand-100: #FCEBFB;
+  --fl-brand-200: #F8D3F4;
+  --fl-brand-300: #F1B0EA;
+  --fl-brand-400: #E78BDF;
+  --fl-brand-500: #DA70D6;
+  --fl-brand-600: #C85AC3;
+  --fl-brand-700: #A83E9F;
+  --fl-brand-800: #842F7D;
+  --fl-brand-900: #5B2056;
   --fl-accent-400: #e89b2e;
   --fl-accent-500: #c77e14;
   --fl-accent-600: #a36207;
@@ -47,13 +53,13 @@
   --fl-text-muted: var(--fl-neutral-500);
 
   /* Brand-as-text keeps AA contrast in both themes (links, active nav, tabs) */
-  --fl-brand-text: #7c3aed;
+  --fl-brand-text: #A83E9F;
   --fl-accent-text: #a36207;
-  --fl-brand-wash: rgba(139, 92, 246, 0.08);
-  --fl-glow-sm: 0 1px 2px rgba(124, 58, 237, 0.3);
-  --fl-glow-md: 0 4px 14px rgba(124, 58, 237, 0.32);
+  --fl-brand-wash: rgba(218, 112, 214, 0.08);
+  --fl-glow-sm: 0 1px 2px rgba(200, 90, 195, 0.3);
+  --fl-glow-md: 0 4px 14px rgba(200, 90, 195, 0.32);
   --fl-scrim: rgba(18, 13, 24, 0.55);
-  --fl-pulse-color: rgba(139, 92, 246, 0.5);
+  --fl-pulse-color: rgba(218, 112, 214, 0.5);
 
   /* Money voice — amber is ink-on-gold or gold-on-dark, never white-on-amber */
   --fl-token-bg: var(--fl-accent-500);
@@ -111,7 +117,7 @@
   --fl-motion-slow: 320ms;
 
   /* Focus ring, scrims & z-index scale */
-  --fl-ring: 0 0 0 3px rgba(124, 58, 237, 0.25);
+  --fl-ring: 0 0 0 3px rgba(168, 62, 159, 0.25);
   --fl-z-nav: 50;
   --fl-z-popover: 60;
   --fl-z-modal: 100;
@@ -122,10 +128,16 @@
 
 /* ---------- Dark theme — Stage Plum ---------- */
 [data-theme='dark'] {
-  --fl-brand-400: #c4b5fd;
-  --fl-brand-500: #a78bfa;
-  --fl-brand-600: #8b5cf6;
-  --fl-brand-700: #7c3aed;
+  --fl-brand-50: #3a0f36;
+  --fl-brand-100: #4d1447;
+  --fl-brand-200: #6b1d63;
+  --fl-brand-300: #8f2b85;
+  --fl-brand-400: #F1B0EA;
+  --fl-brand-500: #E78BDF;
+  --fl-brand-600: #DA70D6;
+  --fl-brand-700: #C85AC3;
+  --fl-brand-800: #A83E9F;
+  --fl-brand-900: #842F7D;
   --fl-accent-400: #ffc46b;
   --fl-accent-500: #ffb454;
   --fl-accent-600: #e89b2e;
@@ -151,13 +163,13 @@
   --fl-neutral-900: #f5f2fa;
   --fl-neutral-950: #faf8fd;
 
-  --fl-brand-text: #c4b5fd;
+  --fl-brand-text: #F1B0EA;
   --fl-accent-text: #ffb454;
-  --fl-brand-wash: rgba(167, 139, 250, 0.14);
-  --fl-glow-sm: 0 1px 2px rgba(139, 92, 246, 0.45);
-  --fl-glow-md: 0 4px 14px rgba(139, 92, 246, 0.5);
+  --fl-brand-wash: rgba(241, 176, 234, 0.14);
+  --fl-glow-sm: 0 1px 2px rgba(231, 139, 223, 0.45);
+  --fl-glow-md: 0 4px 14px rgba(231, 139, 223, 0.5);
   --fl-scrim: rgba(10, 7, 14, 0.62);
-  --fl-pulse-color: rgba(167, 139, 250, 0.55);
+  --fl-pulse-color: rgba(241, 176, 234, 0.55);
 
   --fl-token-bg: var(--fl-accent-500);
   --fl-token-ink: #1c1524;
@@ -166,7 +178,7 @@
   --fl-shadow-md: 0 2px 4px rgba(5, 3, 8, 0.4), 0 8px 24px rgba(5, 3, 8, 0.5);
   --fl-shadow-lg: 0 4px 8px rgba(5, 3, 8, 0.45), 0 20px 48px rgba(5, 3, 8, 0.6);
 
-  --fl-ring: 0 0 0 3px rgba(167, 139, 250, 0.4);
+  --fl-ring: 0 0 0 3px rgba(241, 176, 234, 0.4);
 
   color-scheme: dark;
 }
@@ -216,7 +228,7 @@ html {
 }
 
 ::selection {
-  background: rgba(139, 92, 246, 0.28);
+  background: rgba(218, 112, 214, 0.28);
 }
 
 a {
@@ -1452,7 +1464,7 @@ video {
   gap: var(--fl-space-7);
   padding: var(--fl-space-6);
   background:
-    radial-gradient(1100px 700px at 4% -14%, rgba(139, 92, 246, 0.2), transparent 62%),
+    radial-gradient(1100px 700px at 4% -14%, rgba(218, 112, 214, 0.2), transparent 62%),
     radial-gradient(1000px 640px at 108% 118%, rgba(255, 180, 84, 0.07), transparent 60%),
     #141019;
   color: #f5f2fa;
@@ -1899,8 +1911,9 @@ video {
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.5);
-  color: var(--fl-neutral-0);
+  background: rgba(0, 0, 0, 0.55);
+  /* Fixed white so icons stay legible over any stream in any theme. */
+  color: #fff;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, transform 100ms ease;
 }
@@ -1944,6 +1957,63 @@ video {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--fl-space-2);
+}
+
+.fl-live-room__pinned-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-2) var(--fl-space-4);
+  border-bottom: 1px solid var(--fl-neutral-200);
+  background: color-mix(in srgb, var(--fl-accent, #d961e8) 10%, var(--fl-neutral-0));
+  color: var(--fl-text);
+  font-size: var(--fl-font-sm);
+}
+
+.fl-live-room__pinned-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Creator-configured quick tip stickers above the composer. */
+.fl-live-room__sticker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fl-space-1);
+  padding: var(--fl-space-1) var(--fl-space-2);
+  border-bottom: 1px solid var(--fl-neutral-200);
+}
+
+.fl-live-room__sticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--fl-neutral-200);
+  border-radius: 999px;
+  background: var(--fl-neutral-0);
+  color: var(--fl-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fl-font-xs);
+}
+
+.fl-live-room__sticker:hover {
+  border-color: #f59e0b;
+}
+
+.fl-live-room__sticker:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fl-live-room__sticker-price {
+  font-size: 9px;
+  font-weight: 800;
+  color: #b45309;
 }
 
 .fl-live-room__chat-column {
@@ -3251,7 +3321,7 @@ video {
   width: 100%;
   height: 100%;
   background: var(--fl-media-bg);
-  --media-brand: var(--fl-primary, #7c5cff);
+  --media-brand: var(--fl-primary, #DA70D6);
   --media-font-family: inherit;
   --video-border-radius: 0;
 }
@@ -3260,4 +3330,85 @@ video {
   width: 100%;
   height: 100%;
   object-fit: var(--fl-video-object-fit, contain);
+}
+
+/* --- WizardHeader (angled step indicator) --- */
+.fl-wizard-header {
+  display: flex;
+  gap: 2px;
+  background: var(--fl-surface);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-md, 8px);
+  overflow: hidden;
+  padding: 0;
+  margin-bottom: var(--fl-space-5, 20px);
+}
+
+.fl-wizard-step {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2, 8px);
+  padding: var(--fl-space-3, 12px) var(--fl-space-4, 16px) var(--fl-space-3, 12px) var(--fl-space-2, 8px);
+  flex: 1;
+  min-width: 0;
+  color: var(--fl-text-muted, rgba(255, 255, 255, 0.6));
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
+}
+
+.fl-wizard-step:last-child {
+  clip-path: none;
+}
+
+.fl-wizard-step--done {
+  background: var(--fl-neutral-100);
+  color: inherit;
+}
+
+.fl-wizard-step--active {
+  background: var(--fl-danger-500);
+  color: #fff;
+  font-weight: 600;
+}
+
+.fl-wizard-step__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: var(--fl-font-xs);
+  flex: none;
+}
+
+.fl-wizard-step--active .fl-wizard-step__check {
+  background: transparent;
+}
+
+.fl-wizard-step__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fl-font-sm);
+}
+
+@media (max-width: 640px) {
+  .fl-wizard-step__label {
+    font-size: var(--fl-font-xs);
+  }
+}
+
+/* --- CameraSnapshot --- */
+.fl-camera__preview {
+  display: block;
+  max-width: 320px;
+  width: 100%;
+  border-radius: var(--fl-radius-md);
+  border: 1px solid var(--fl-border);
+  margin-top: var(--fl-space-2, 8px);
+  background: #000;
+}
+
+.fl-camera .fl-hidden {
+  display: none;
 }

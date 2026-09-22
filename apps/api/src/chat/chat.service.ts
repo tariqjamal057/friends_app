@@ -107,4 +107,39 @@ export class ChatService {
     }
     return conversation;
   }
+
+  /**
+   * Conversation thread for a 1:1 session's private chat. Sessions have no
+   * Room row, so the thread is a `session`-typed conversation pinned to the
+   * creator/viewer pair (shared across their sessions — one ongoing DM).
+   */
+  async conversationForSession(sessionId: string) {
+    const session = await this.prisma.privateSession.findUnique({
+      where: { id: sessionId },
+      select: { creatorId: true, viewerId: true },
+    });
+    if (!session) {
+      throw new AppError({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.CONVERSATION_NOT_FOUND,
+        detail: 'Session chat not found.',
+      });
+    }
+    const pair = [session.creatorId, session.viewerId];
+    const conversation = await this.prisma.conversation.findFirst({
+      where: {
+        type: 'session',
+        members: { every: { userId: { in: pair } } },
+      },
+      orderBy: { createdAt: 'asc' },
+      include: { _count: { select: { members: true } } },
+    });
+    if (conversation && conversation._count.members === 2) return conversation;
+    return this.prisma.conversation.create({
+      data: {
+        type: 'session',
+        members: { create: pair.map((userId) => ({ userId })) },
+      },
+    });
+  }
 }

@@ -71,11 +71,29 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('stream:join')
-  async onJoin(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { roomId: string; since?: string }) {
+  async onJoin(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { roomId: string; since?: string; chatOnly?: boolean },
+  ) {
     const { roomId } = body;
     if (!(await this.canAccessRoom(client.data.userId, roomId))) return this.err('unauthorized');
 
     client.join(`room:${roomId}`);
+    // Chat-only membership (e.g. keeping the public conversation alive while
+    // the creator is in a 1:1 call): must NOT count toward the room's viewer
+    // total or replay producers.
+    if (body.chatOnly) {
+      try {
+        const conversation = await this.chat.conversationForRoom(roomId);
+        const backlog = body.since
+          ? await this.chat.getMessagesSince(conversation.id, body.since)
+          : await this.chat.getMessages(conversation.id);
+        client.emit('chat:backlog', { roomId, items: backlog.items });
+      } catch {
+        // no conversation for this room — ignore
+      }
+      return { ok: true, data: { chatOnly: true } };
+    }
     client.data.roomId = roomId;
 
     // Atomic state snapshot so clients hydrate once instead of racing
@@ -99,6 +117,21 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         ? await this.chat.getMessagesSince(conversation.id, body.since)
         : await this.chat.getMessages(conversation.id);
       client.emit('chat:backlog', { roomId, items: backlog.items });
+
+      // Replay the current pinned message so late joiners see the banner.
+      const pin = await this.prisma.pinnedMessage.findFirst({
+        where: { roomId },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (pin) {
+        const message = await this.prisma.message.findUnique({
+          where: { id: pin.messageId },
+          select: { id: true, conversationId: true, senderId: true, kind: true, content: true, status: true, moderatedReason: true, createdAt: true },
+        });
+        if (message) {
+          client.emit('chat:pinned', { roomId, message: { ...message, createdAt: message.createdAt.toISOString() } });
+        }
+      }
     } catch {
       // no conversation for this room — ignore
     }
@@ -129,8 +162,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
   }
   @SubscribeMessage('stream:leave')
-  async onLeave(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { roomId: string }) {
-    const { roomId } = body;
+  async onLeave(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { roomId: string }) {    const { roomId } = body;
     client.leave(`room:${roomId}`);
     client.data.roomId = undefined;
     await this.broadcastViewerCount(roomId);
@@ -138,15 +170,19 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('presence:join')
-  onPresenceJoin(
+  async onPresenceJoin(
     @ConnectedSocket() client: AuthedSocket,
     @MessageBody() body: { creatorIds: string[] },
-  ) {
-    if (!client.data.userId) return { ok: false, error: 'unauthorized' };
-    for (const id of body.creatorIds ?? []) {
-      if (id) client.join(`creator:${id}`);
+  ) {    if (!client.data.userId) return { ok: false, error: 'unauthorized' };
+    const ids = (body.creatorIds ?? []).filter(Boolean);
+    for (const id of ids) {
+      client.join(`creator:${id}`);
     }
-    return { ok: true };
+    // Bootstrap: return each creator's CURRENT status so late-mounting grid
+    // cards render the right badge immediately instead of a wrong "LIVE"
+    // until the next status change.
+    const statuses = await this.presence.getManyStatuses(ids);
+    return { ok: true, data: { statuses } };
   }
 
   @SubscribeMessage('presence:heartbeat')
@@ -171,22 +207,82 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { ok: false, error: 'muted' };
     }
 
-    // Creator word filters for their own rooms.
-    const room = await this.prisma.room.findUnique({
-      where: { id: body.roomId },
-      select: { creatorId: true, creator: { select: { creatorProfile: { select: { wordFilters: true } } } } },
-    });
+    // Creator word filters for their own rooms / session threads.
     let content = body.content;
-    const filters = room?.creator?.creatorProfile?.wordFilters ?? [];
-    if (filters.length > 0) {
-      const pattern = new RegExp(`(${filters.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
-      if (pattern.test(content)) {
-        content = content.replace(pattern, '***');
+    try {
+      const room = await this.prisma.room.findUnique({
+        where: { id: body.roomId },
+        select: { creatorId: true, creator: { select: { creatorProfile: { select: { wordFilters: true } } } } },
+      });
+      if (room) {
+        const filters = room.creator?.creatorProfile?.wordFilters ?? [];
+        content = this.applyWordFilters(content, filters);
+        const conversation = await this.chat.conversationForRoom(body.roomId);
+        await this.chat.sendMessage(conversation.id, client.data.userId, content, body.kind, body.roomId);
+        return { ok: true };
       }
+    } catch {
+      // room chat unavailable — fall through to the session branch
     }
 
-    const conversation = await this.chat.conversationForRoom(body.roomId);
-    await this.chat.sendMessage(conversation.id, client.data.userId, content, body.kind, body.roomId);
+    // Not a room id: treat it as a 1:1 session's chat room (`session:join`)
+    // and route the message into the session conversation.
+    if (!(await this.canAccessRoom(client.data.userId, body.roomId))) {
+      return { ok: false, error: 'unauthorized' };
+    }
+    const session = await this.prisma.privateSession.findUnique({
+      where: { id: body.roomId },
+      select: { creator: { select: { creatorProfile: { select: { wordFilters: true } } } } },
+    });
+    if (!session) return { ok: false, error: 'not_found' };
+    content = this.applyWordFilters(content, session.creator?.creatorProfile?.wordFilters ?? []);
+    const sessionConversation = await this.chat.conversationForSession(body.roomId);
+    const sessionMessage = await this.chat.sendMessage(
+      sessionConversation.id,
+      client.data.userId,
+      content,
+      body.kind ?? 'text',
+    );
+    this.server
+      .to(`session:${body.roomId}`)
+      .emit('chat:message', { roomId: body.roomId, message: sessionMessage });
+    return { ok: true };
+  }
+
+  /** Replace every configured word with `***` (case-insensitive, safe regex). */
+  private applyWordFilters(content: string, filters: string[]): string {
+    if (filters.length === 0) return content;
+    const pattern = new RegExp(
+      `(${filters.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+      'gi',
+    );
+    return pattern.test(content) ? content.replace(pattern, '***') : content;
+  }
+
+  /**
+   * Chat join for a 1:1 session room (`session:${id}`). Participants can
+   * then chat:send toward the session id; the public room can accompany the
+   * call via `stream:join` with chatOnly.
+   */
+  @SubscribeMessage('session:join')
+  async onSessionJoin(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { sessionId: string; since?: string },
+  ) {
+    if (!this.hasRoom(client, body.sessionId)) return { ok: false, error: 'unauthorized' };
+    if (!(await this.canAccessRoom(client.data.userId, body.sessionId))) {
+      return this.err('unauthorized');
+    }
+    client.join(`session:${body.sessionId}`);
+    try {
+      const conversation = await this.chat.conversationForSession(body.sessionId);
+      const backlog = body.since
+        ? await this.chat.getMessagesSince(conversation.id, body.since)
+        : await this.chat.getMessages(conversation.id);
+      client.emit('chat:backlog', { roomId: body.sessionId, items: backlog.items });
+    } catch {
+      // conversation creation raced/failed — chat stays empty rather than erroring
+    }
     return { ok: true };
   }
 
@@ -251,16 +347,84 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('gift:send')
   async onGift(
     @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() body: { roomId: string; giftId: string; idempotencyKey?: string },
+    @MessageBody() body: { roomId: string; giftId?: string; amountTokens?: number; idempotencyKey?: string },
   ) {
     if (!this.hasRoom(client, body.roomId)) return { ok: false, error: 'unauthorized' };
-    const key = body.idempotencyKey ?? `${client.data.userId}:${body.roomId}:${body.giftId}:${Date.now()}`;
+    if (!body.giftId && body.amountTokens === undefined) {
+      return { ok: false, error: 'gift_not_found' };
+    }
+    const key =
+      body.idempotencyKey ??
+      `${client.data.userId}:${body.roomId}:${body.giftId ?? body.amountTokens}:${Date.now()}`;
     try {
-      const result = await this.gifts.send(client.data.userId, body.roomId, body.giftId, key);
+      const result = await this.gifts.send(
+        client.data.userId,
+        body.roomId,
+        body.giftId ?? null,
+        key,
+        body.amountTokens,
+      );
       return { ok: true, balance: result.balance };
     } catch (e) {
       return this.err((e as Error).message);
     }
+  }
+
+  // --- Chat pinning (creator / staff only) ---
+
+  @SubscribeMessage('chat:pin')
+  async onChatPin(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { roomId: string; messageId: string },
+  ) {
+    if (!this.hasRoom(client, body.roomId)) return { ok: false, error: 'unauthorized' };
+    const room = await this.prisma.room.findUnique({
+      where: { id: body.roomId },
+      select: { creatorId: true },
+    });
+    if (!room) return { ok: false, error: 'not_found' };
+    const isCreator = room.creatorId === client.data.userId;
+    const isStaff = ['admin', 'moderator'].includes(client.data.role);
+    if (!isCreator && !isStaff) return { ok: false, error: 'forbidden' };
+
+    // The pinned message must belong to the room's own conversation.
+    const conversation = await this.chat.conversationForRoom(body.roomId);
+    const message = await this.prisma.message.findFirst({
+      where: { id: body.messageId, conversationId: conversation.id },
+      select: { id: true, conversationId: true, senderId: true, kind: true, content: true, status: true, moderatedReason: true, createdAt: true },
+    });
+    if (!message) return { ok: false, error: 'not_found' };
+
+    // A room has at most one pinned message; re-pinning replaces it.
+    await this.prisma.pinnedMessage.deleteMany({ where: { roomId: body.roomId } });
+    await this.prisma.pinnedMessage.create({
+      data: { roomId: body.roomId, messageId: message.id, pinnedBy: client.data.userId },
+    });
+    const pinned = { roomId: body.roomId, message: { ...message, createdAt: message.createdAt.toISOString() } };
+    this.server.to(`room:${body.roomId}`).emit('chat:pinned', pinned);
+    return { ok: true, data: pinned };
+  }
+
+  @SubscribeMessage('chat:unpin')
+  async onChatUnpin(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { roomId: string },
+  ) {
+    if (!this.hasRoom(client, body.roomId)) return { ok: false, error: 'unauthorized' };
+    const room = await this.prisma.room.findUnique({
+      where: { id: body.roomId },
+      select: { creatorId: true },
+    });
+    if (!room) return { ok: false, error: 'not_found' };
+    const isCreator = room.creatorId === client.data.userId;
+    const isStaff = ['admin', 'moderator'].includes(client.data.role);
+    if (!isCreator && !isStaff) return { ok: false, error: 'forbidden' };
+
+    const removed = await this.prisma.pinnedMessage.deleteMany({ where: { roomId: body.roomId } });
+    if (removed.count > 0) {
+      this.server.to(`room:${body.roomId}`).emit('chat:unpinned', { roomId: body.roomId });
+    }
+    return { ok: true };
   }
 
   // --- RTC signaling (mediasoup) ---
@@ -450,6 +614,10 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // Subscribers (followers / current room viewers) + the creator's own sockets.
     this.server.to(`creator:${payload.userId}`).emit('presence:update', update);
     this.server.to(`user:${payload.userId}`).emit('presence:update', update);
+    // Discovery channel: every connected client hears mode changes so grids
+    // flip cards to "In a private call" etc. instantly, without a refetch
+    // and without per-card presence:join subscriptions.
+    this.server.to('discovery').emit('presence:update', update);
 
     // Notify the creator's live public room so viewers can switch overlay.
     const room = await this.prisma.room.findFirst({
@@ -496,7 +664,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     roomId: string;
     senderId: string;
     recipientId: string;
-    giftId: string;
+    giftId: string | null;
     giftName: string;
     iconUrl: string | null;
     amountTokens: number;
@@ -560,7 +728,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       sessionId: payload.sessionId,
       type: payload.type,
     });
-    if (payload.creatorId) void this.emitCreatorInCall(payload.creatorId, payload.sessionId);
   }
 
   @OnEvent(InternalEvent.SessionDeclined)
@@ -601,7 +768,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   onSessionEnded(payload: { sessionId: string; creatorId: string; viewerId: string }) {
     this.server.to(`user:${payload.creatorId}`).emit('session:ended', { sessionId: payload.sessionId });
     this.server.to(`user:${payload.viewerId}`).emit('session:ended', { sessionId: payload.sessionId });
-    void this.emitCreatorCallEnded(payload.creatorId);
   }
 
   @OnEvent(InternalEvent.PrivateGroupAnnounced)
@@ -624,24 +790,66 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(`room:${payload.roomId}`).emit('private-group:joined', payload);
   }
 
-  private async emitCreatorInCall(creatorId: string, sessionId: string) {
-    const room = await this.prisma.room.findFirst({
-      where: { creatorId, status: { in: ['live', 'paused'] }, type: 'public' },
-      select: { id: true },
+  @OnEvent(InternalEvent.CreatorInCall)
+  async onCreatorInCall(payload: { creatorId: string; sessionId: string }) {
+    await this.notifyCreatorRoom(payload.creatorId, 'creator:in-call', {
+      sessionId: payload.sessionId,
     });
-    if (room) {
-      this.server.to(`room:${room.id}`).emit('creator:in-call', { roomId: room.id, sessionId });
-    }
   }
 
-  private async emitCreatorCallEnded(creatorId: string) {
+  @OnEvent(InternalEvent.CreatorCallEnded)
+  async onCreatorCallEnded(payload: { creatorId: string }) {
+    await this.notifyCreatorRoom(payload.creatorId, 'creator:call-ended', {});
+  }
+
+  /**
+   * Push a creator 1:1 call transition into their live public room so the
+   * in-room overlay reacts, plus the discovery channel so grid cards that
+   * missed the presence update (e.g. reconnecting sockets) still react.
+   */
+  private async notifyCreatorRoom(
+    creatorId: string,
+    event: 'creator:in-call' | 'creator:call-ended',
+    extra: Record<string, string>,
+  ) {
     const room = await this.prisma.room.findFirst({
       where: { creatorId, status: { in: ['live', 'paused'] }, type: 'public' },
       select: { id: true },
     });
-    if (room) {
-      this.server.to(`room:${room.id}`).emit('creator:call-ended', { roomId: room.id });
-    }
+    if (!room) return;
+    this.server.to(`room:${room.id}`).emit(event, { roomId: room.id, ...extra });
+  }
+
+  @OnEvent(InternalEvent.ChatRequestIncoming)
+  onChatRequestIncoming(payload: { requestId: string; creatorId: string; viewerId: string }) {
+    this.server.to(`user:${payload.creatorId}`).emit('chat-request:incoming', {
+      requestId: payload.requestId,
+      viewerId: payload.viewerId,
+    });
+  }
+
+  @OnEvent(InternalEvent.ChatRequestAccepted)
+  onChatRequestAccepted(payload: {
+    requestId: string;
+    creatorId: string;
+    viewerId: string;
+    conversationId: string;
+  }) {
+    this.server.to(`user:${payload.creatorId}`).emit('chat-request:accepted', {
+      requestId: payload.requestId,
+      conversationId: payload.conversationId,
+    });
+    this.server.to(`user:${payload.viewerId}`).emit('chat-request:accepted', {
+      requestId: payload.requestId,
+      conversationId: payload.conversationId,
+    });
+  }
+
+  @OnEvent(InternalEvent.ChatRequestDeclined)
+  onChatRequestDeclined(payload: { requestId: string; creatorId: string; viewerId: string }) {
+    this.server.to(`user:${payload.viewerId}`).emit('chat-request:declined', {
+      requestId: payload.requestId,
+    });
   }
 
   @OnEvent(InternalEvent.DirectMessage)

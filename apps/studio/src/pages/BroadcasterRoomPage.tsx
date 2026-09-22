@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Activity,
   CalendarPlus,
   Check,
   ChevronDown,
   CircleStop,
   DoorOpen,
-  Eye,
   Maximize,
   Mic,
   MicOff,
+  Minimize,
   MonitorPlay,
   Pause,
   PhoneIncoming,
@@ -18,30 +17,31 @@ import {
   Play,
   RotateCcw,
   SendHorizontal,
-  Shield,
+  SlidersHorizontal,
   UserPlus,
   UsersRound,
   Video,
   VideoOff,
   X,
 } from 'lucide-react';
-import type { Message } from '@friend-live/contracts';
+import type { ChatRequest, Message } from '@friend-live/contracts';
 import {
-  Avatar,
   Button,
   ChatMessage,
   CurrencyInput,
   IconButton,
   LiveRoomShell,
   Modal,
+  Toggle,
   VideoSurface,
   useToast,
 } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { useApi } from '../lib/useApi';
 import { useAuth } from '../auth/AuthContext';
-import { getLiveSocket } from '../lib/liveSocket';
-import { studioApi } from '../api/resources';
+import { getLiveSocket, emitAck } from '../lib/liveSocket';
+import { chatRequestsApi, giftsApi, studioApi } from '../api/resources';
+import { DmChatModal } from '../components/DmChatModal';
 import {
   ConsolePanels,
   ConsoleTabs,
@@ -118,8 +118,15 @@ export function BroadcasterRoomPage() {
     switching,
   } = useBroadcast();
   const { toast } = useToast();
-  const { data: rates } = useApi(() => studioApi.rates());
+  const { data: ratesData, refetch: refetchRates } = useApi(() => studioApi.rates());
+  const platformGifts = useApi(() => giftsApi.catalog(), []);
   const { data: room } = useApi(() => studioApi.room(roomId!), [roomId]);
+  // Private CHAT requests (viewer asks to chat privately; separate from the
+  // 1:1 video-call session flow which auto-pops its own modal).
+  const {
+    data: chatRequests,
+    refetch: refetchChatRequests,
+  } = useApi(() => chatRequestsApi.pending(), []);
   const { data: groups, refetch: refetchGroups, loading: groupsLoading } = useApi(
     () => studioApi.listGroups(roomId!),
     [roomId],
@@ -130,14 +137,65 @@ export function BroadcasterRoomPage() {
   const [priceOpen, setPriceOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [groupError, setGroupError] = useState<string | null>(null);
-  const [responding, setResponding] = useState(false);
   const [ending, setEnding] = useState(false);
   const [endingGroup, setEndingGroup] = useState(false);
   // Chat panel shown while broadcasting a private group: the group chat is
   // primary, the public chat stays available side by side.
   const [chatTab, setChatTab] = useState<'group' | 'public'>('group');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [openDm, setOpenDm] = useState<{ conversationId: string; label: string } | null>(null);
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  // Pinned chat message per room (chat:pinned / chat:unpinned socket events).
+  const [pinnedByRoom, setPinnedByRoom] = useState<Record<string, Message | null>>({});
+  // Tip config draft: on/off plus creator-defined presets, saved via rates API.
+  const [tipsDraft, setTipsDraft] = useState<{
+    enabled: boolean;
+    amounts: Array<{ amountTokens: number; label: string; icon?: string }>;
+    /** Selected platform sticker ids; null = all enabled. */
+    platformIds: string[] | null;
+  } | null>(null);
+  const [savingTips, setSavingTips] = useState(false);
+  const [responding, setResponding] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const tippers = useMemo(() => summarizeTippers(messages), [messages]);
+
+  // Track native fullscreen state so the Maximize/Minimize icon stays in sync
+  // (Esc exits fullscreen without going through our toggler).
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => void;
+    };
+    const stage = stageRef.current as (typeof stageRef.current & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    }) | null;
+    const active = Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+    const request = stage?.requestFullscreen ?? stage?.webkitRequestFullscreen;
+    const exit = document.exitFullscreen ?? doc.webkitExitFullscreen;
+    try {
+      if (active) {
+        void exit?.call(document)?.catch?.(() => undefined);
+      } else {
+        void request?.call(stage)?.catch?.(() =>
+          toast('Fullscreen was blocked by the browser.', 'error'),
+        );
+      }
+    } catch {
+      toast('Fullscreen is not available here.', 'error');
+    }
+  }, [toast]);
 
   // URL-based mode: the route's roomId IS the media room. `parentRoomId`
   // on the room data tells us we are broadcasting a private group.
@@ -173,7 +231,7 @@ export function BroadcasterRoomPage() {
     startBroadcast();
   }, [groupsLoading, startBroadcast]);
 
-  const groupPrice = price ?? rates?.groupRoomPriceTokens ?? 100;
+  const groupPrice = price ?? ratesData?.groupRoomPriceTokens ?? 100;
 
   // Auto-enter a scheduled group the moment it activates (refetch turns up a
   // live/paused child group on the public page) — same navigation flow the
@@ -209,6 +267,39 @@ export function BroadcasterRoomPage() {
     joinChatRoom(parentRoomId);
     return () => leaveChatRoom(parentRoomId);
   }, [roomId, inGroup, parentRoomId, joinChatRoom, leaveChatRoom]);
+
+  // Pinned-message banner + live 1:1 request list. The server replays the
+  // current pin on every stream:join, so refs above stay accurate after
+  // reconnects without an extra fetch.
+  useEffect(() => {
+    const socket = getLiveSocket();
+    const onPinned = (p: { roomId: string; message: Message }) =>
+      setPinnedByRoom((prev) => ({ ...prev, [p.roomId]: p.message }));
+    const onUnpinned = (p: { roomId: string }) =>
+      setPinnedByRoom((prev) => ({ ...prev, [p.roomId]: null }));
+    socket.on('chat:pinned', onPinned);
+    socket.on('chat:unpinned', onUnpinned);
+    const refetchChat = () => refetchChatRequests();
+    socket.on('chat-request:incoming', refetchChat);
+    socket.on('chat-request:accepted', refetchChat);
+    socket.on('chat-request:declined', refetchChat);
+    // Safety net: a light poll keeps the badge accurate even if a socket
+    // event is missed while the tab is asleep.
+    const poll = setInterval(refetchChat, 15000);
+    return () => {
+      socket.off('chat:pinned', onPinned);
+      socket.off('chat:unpinned', onUnpinned);
+      socket.off('chat-request:incoming', refetchChat);
+      socket.off('chat-request:accepted', refetchChat);
+      socket.off('chat-request:declined', refetchChat);
+      clearInterval(poll);
+    };
+  }, [refetchChatRequests]);
+
+  // The chat this panel is currently bound to (public, or the group's
+  // public secondary chat while broadcasting a private group).
+  const chatTargetRoom = inGroup && chatTab === 'public' ? (parentRoomId ?? roomId) : roomId;
+  const pinnedMessage = chatTargetRoom ? (pinnedByRoom[chatTargetRoom] ?? null) : null;
 
   async function startGroup(schedule: boolean) {
     setCreating(true);
@@ -272,18 +363,115 @@ export function BroadcasterRoomPage() {
     }
   }
 
-  async function respondToSession(accept: boolean) {
-    if (!sessionRequest) return;
+  async function respondToSession(sessionId: string, accept: boolean, targetRoomId?: string) {
     setResponding(true);
     try {
-      const sid = sessionRequest.sessionId;
-      await (accept ? studioApi.acceptSession(sid) : studioApi.declineSession(sid));
+      await (accept ? studioApi.acceptSession(sessionId) : studioApi.declineSession(sessionId));
       toast(accept ? 'Session accepted.' : 'Session declined.', accept ? 'success' : 'info');
-      clearSessionRequest();
-      if (accept) navigate(`/live/${roomId}/session/${sid}`);
+      if (accept) navigate(`/live/${targetRoomId ?? roomId}/session/${sessionId}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not respond to request.', 'error');
     } finally {
       setResponding(false);
     }
+  }
+
+  /** Accept a private CHAT request and jump straight into the DM thread. */
+  async function answerChatRequest(request: ChatRequest, accept: boolean) {
+    try {
+      const res = accept
+        ? await chatRequestsApi.accept(request.id)
+        : await chatRequestsApi.decline(request.id);
+      if (accept && res.conversationId) {
+        setOpenDm({
+          conversationId: res.conversationId,
+          label: request.viewer?.displayName || request.viewer?.email || 'viewer',
+        });
+      }
+      toast(
+        accept ? 'Private chat accepted — open the chat window.' : 'Chat request declined.',
+        accept ? 'success' : 'info',
+      );
+      void refetchChatRequests();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not respond to chat request.', 'error');
+    }
+  }
+
+  function openTips() {
+    const options = 'customTipAmounts' in (ratesData ?? {}) ? (ratesData!.customTipAmounts ?? []) : [];
+    // Server returns `null` when the creator never curated the platform
+    // stickers — that means ALL admin-defined options are enabled.
+    const selected = (ratesData as { enabledGiftIds?: string[] | null } | null)?.enabledGiftIds ?? null;
+    setTipsDraft({
+      enabled: ratesData?.giftsEnabled ?? true,
+      amounts: options.map((t) => ({
+        amountTokens: t.amountTokens,
+        label: t.label ?? '',
+        icon: t.iconUrl ?? '',
+      })),
+      platformIds: selected,
+    });
+    setTipsOpen(true);
+  }
+
+  async function saveTips() {
+    if (!tipsDraft || savingTips) return;
+    const amounts = tipsDraft.amounts
+      .filter((t) => t.amountTokens > 0)
+      .map((t) => ({
+        amountTokens: Math.round(t.amountTokens),
+        label: t.label.trim() || undefined,
+        iconUrl: t.icon?.trim() || undefined,
+      }))
+      .sort((a, b) => a.amountTokens - b.amountTokens);
+    const deduped = amounts.filter((t, i) => i === 0 || amounts[i - 1]!.amountTokens !== t.amountTokens);
+    setSavingTips(true);
+    try {
+      await studioApi.updateRates({
+        giftsEnabled: tipsDraft.enabled,
+        customTipAmounts: deduped,
+        enabledGiftIds: tipsDraft.platformIds ?? null,
+      });
+      refetchRates();
+      setTipsOpen(false);
+      toast('Tipping settings saved.', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not save tip settings.', 'error');
+    } finally {
+      setSavingTips(false);
+    }
+  }
+
+  /** Pin a chosen message of the active chat (server echoes chat:pinned). */
+  async function pinMessage(messageId: string) {
+    const target = chatTargetRoom;
+    if (!target) return;
+    const res = await emitAck<{ message: Message }>(getLiveSocket(), 'chat:pin', {
+      roomId: target,
+      messageId,
+    }).catch(() => null);
+    if (!res) {
+      toast('Could not pin message.', 'error');
+      return;
+    }
+    setPinnedByRoom((prev) => ({ ...prev, [target]: res.message }));
+    setPinOpen(false);
+    toast('Message pinned.', 'success');
+  }
+
+  async function unpinMessage() {
+    const target = chatTargetRoom;
+    if (!target) return;
+    const res = await emitAck<unknown>(getLiveSocket(), 'chat:unpin', { roomId: target }).catch(
+      () => null,
+    );
+    if (res === null) {
+      toast('Could not unpin message.', 'error');
+      return;
+    }
+    setPinnedByRoom((prev) => ({ ...prev, [target]: null }));
+    toast('Message unpinned.', 'info');
   }
 
   function submitMessage() {
@@ -309,40 +497,6 @@ export function BroadcasterRoomPage() {
         </div>
       ) : null}
 
-      <header className="studio-live-telemetry">
-        <div className="studio-live-telemetry__id">
-          <Avatar
-            src={user?.avatarUrl}
-            alt={user?.email ?? 'Creator'}
-            size={38}
-            status={isPaused ? 'none' : 'live'}
-          />
-          <div className="studio-live-telemetry__copy">
-            <strong>{user?.email?.split('@')[0] ?? 'Creator broadcast'}</strong>
-            <div className="studio-live-telemetry__meta">
-              <span className={isPaused ? '' : 'is-live'}>
-                <i className="studio-live-dot" aria-hidden="true" />
-                {inGroup ? 'PRIVATE GROUP' : isPaused ? 'PAUSED' : 'LIVE'} · {elapsed}
-              </span>
-              <span>
-                <Eye size={13} strokeWidth={1.8} aria-hidden="true" />{' '}
-                {viewerCount.toLocaleString()}
-              </span>
-              <span>
-                <Activity size={13} strokeWidth={1.8} aria-hidden="true" />{' '}
-                {state === 'reconnecting' ? 'Recovering' : 'Good'}
-              </span>
-              {switching ? <span>Switching…</span> : null}
-            </div>
-          </div>
-        </div>
-        <div className="studio-live-telemetry__actions">
-          <Button size="sm" variant="secondary" onClick={() => navigate('/')}>
-            <MonitorPlay size={14} strokeWidth={1.8} aria-hidden="true" /> Console
-          </Button>
-        </div>
-      </header>
-
       <div className="fl-live-room__main studio-live-main">
         <section className="fl-live-room__media-column studio-live-media-column">
           <div className="studio-stage" ref={stageRef}>
@@ -350,9 +504,16 @@ export function BroadcasterRoomPage() {
               state={state}
               title={room?.title ?? 'Broadcast'}
               viewerCount={viewerCount}
+              elapsed={elapsed}
+              connectionHealth={state === 'reconnecting' ? 'recovering' : 'good'}
             >
               <VideoSurface stream={previewStream} muted />
             </LiveRoomShell>
+            <div className="studio-stage-console">
+              <Button size="sm" variant="secondary" onClick={() => navigate('/')}>
+                <MonitorPlay size={14} strokeWidth={1.8} aria-hidden="true" /> Console
+              </Button>
+            </div>
             <div className="studio-media-controls" role="toolbar" aria-label="Video controls">
               <IconButton
                 label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
@@ -388,10 +549,14 @@ export function BroadcasterRoomPage() {
                 )}
               </IconButton>
               <IconButton
-                label="Fullscreen"
-                onClick={() => stageRef.current?.requestFullscreen?.()}
+                label={isFullscreen ? 'Minimize' : 'Maximize'}
+                onClick={toggleFullscreen}
               >
-                <Maximize size={15} strokeWidth={2} aria-hidden="true" />
+                {isFullscreen ? (
+                  <Minimize size={15} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Maximize size={15} strokeWidth={2} aria-hidden="true" />
+                )}
               </IconButton>
               {inGroup ? (
                 <IconButton
@@ -508,7 +673,15 @@ export function BroadcasterRoomPage() {
 
         <aside className="fl-live-room__chat-column studio-live-chat-column">
           <div className="fl-live-room__chat-header studio-live-chat-header">
-            <div className="fl-live-room__chat-tabs">
+            <div className="fl-live-room__chat-tabs studio-chat-tabs">
+              <button
+                className="fl-live-room__chip studio-chat-tip"
+                type="button"
+                onClick={openTips}
+                title="Configure tips"
+              >
+                <SlidersHorizontal size={12} strokeWidth={1.8} aria-hidden="true" /> Tips
+              </button>
               {inGroup ? (
                 <>
                   <button
@@ -531,8 +704,19 @@ export function BroadcasterRoomPage() {
                   Public chat
                 </button>
               )}
-              <button className="fl-live-room__chip" type="button">
-                <Shield size={12} strokeWidth={1.8} aria-hidden="true" /> Moderate
+              <button
+                className={`fl-live-room__chip studio-chat-requests${(chatRequests?.length ?? 0) > 0 ? ' fl-live-room__chip--active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setRequestsOpen(true);
+                  refetchChatRequests();
+                }}
+                title="Private chat requests"
+              >
+                <PhoneIncoming size={12} strokeWidth={1.8} aria-hidden="true" /> Chat
+                {chatRequests && chatRequests.length > 0 ? (
+                  <span className="studio-chat-requests__badge">{chatRequests.length}</span>
+                ) : null}
               </button>
             </div>
             <span className="fl-hint">Creator view</span>
@@ -560,10 +744,28 @@ export function BroadcasterRoomPage() {
               style={{ borderBottom: '1px solid var(--fl-neutral-200)' }}
             >
               <strong>{inGroup ? (chatTab === 'group' ? 'Group messages' : 'Public room messages') : 'Room messages'}</strong>
-              <Button size="sm" variant="ghost">
+              <Button size="sm" variant="ghost" onClick={() => setPinOpen(true)} disabled={activeChatMessages.length === 0}>
                 <Pin size={13} strokeWidth={1.8} aria-hidden="true" /> Pin
               </Button>
             </div>
+            {pinnedMessage ? (
+              <div className="studio-pinned-banner" role="status">
+                <Pin size={13} strokeWidth={1.8} aria-hidden="true" />
+                <span className="studio-pinned-banner__text">
+                  {pinnedMessage.kind === 'gift'
+                    ? 'A tip was pinned'
+                    : pinnedMessage.content}
+                </span>
+                <button
+                  type="button"
+                  className="studio-pinned-banner__unpin"
+                  aria-label="Unpin message"
+                  onClick={() => void unpinMessage()}
+                >
+                  <X size={13} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
             <div className="fl-live-room__chat-list fl-chat">
               {activeChatMessages.length === 0 ? (
                 <span className="fl-hint">No messages yet.</span>
@@ -609,28 +811,217 @@ export function BroadcasterRoomPage() {
         <ConsolePanels tab={tab} />
       </div>
 
+      {/* 1:1 VIDEO-CALL requests auto-pop when a viewer asks to go private. */}
       <Modal
         open={Boolean(sessionRequest)}
-        onClose={() => undefined}
-        title="Private session request"
+        onClose={() => clearSessionRequest()}
+        title="Private call request"
       >
         <div className="fl-stack">
           <span className="studio-modal-lead">
             <PhoneIncoming size={16} strokeWidth={1.8} aria-hidden="true" /> A viewer wants a
-            private {sessionRequest?.type} session.
+            private {sessionRequest?.type} call.
           </span>
           <div className="fl-row" style={{ justifyContent: 'flex-end', gap: 'var(--fl-space-2)' }}>
             <Button
               variant="secondary"
               loading={responding}
-              onClick={() => respondToSession(false)}
+              onClick={() => clearSessionRequest()}
             >
-              <X size={14} strokeWidth={2} aria-hidden="true" /> Decline
+              <X size={14} strokeWidth={2} aria-hidden="true" /> Later
             </Button>
-            <Button loading={responding} onClick={() => respondToSession(true)}>
+            <Button loading={responding} onClick={() => respondToSession(sessionRequest!.sessionId, true)}>
               <Check size={14} strokeWidth={2} aria-hidden="true" /> Accept
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      {/* Private CHAT requests (chat invite, not a video call). */}
+      <Modal open={requestsOpen} onClose={() => setRequestsOpen(false)} title="Private chat requests">
+        <div className="fl-stack">
+          {(chatRequests ?? []).length === 0 ? (
+            <span className="fl-hint">
+              No pending chat requests. When a viewer asks to chat privately, it appears here.
+            </span>
+          ) : (
+            (chatRequests ?? []).map((req) => (
+              <div key={req.id} className="studio-request-row">
+                <div className="studio-request-row__info">
+                  <strong>{req.viewer?.displayName || req.viewer?.email}</strong>
+                  <span>Wants to chat privately · {new Date(req.createdAt).toLocaleTimeString()}</span>
+                </div>
+                <div className="fl-row" style={{ gap: 'var(--fl-space-2)' }}>
+                  <Button size="sm" variant="secondary" onClick={() => void answerChatRequest(req, false)}>
+                    <X size={13} strokeWidth={2} aria-hidden="true" /> Decline
+                  </Button>
+                  <Button size="sm" onClick={() => void answerChatRequest(req, true)}>
+                    <Check size={13} strokeWidth={2} aria-hidden="true" /> Accept & chat
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+          {openDm ? null : (
+            <span className="fl-hint">Tip: accepting opens a direct chat window with the viewer.</span>
+          )}
+        </div>
+      </Modal>
+
+      <DmChatModal
+        conversationId={openDm?.conversationId ?? null}
+        peerLabel={openDm?.label ?? 'viewer'}
+        onClose={() => setOpenDm(null)}
+      />
+
+      <Modal open={tipsOpen} onClose={() => setTipsOpen(false)} title="Tip settings">
+        {tipsDraft ? (
+          <div className="fl-stack">
+            <span className="studio-modal-lead">Control tipping while you are live.</span>
+            <label className="fl-row" style={{ gap: 'var(--fl-space-2)', alignItems: 'center' }}>
+              <Toggle
+                checked={tipsDraft.enabled}
+                onChange={(enabled) => setTipsDraft((d) => (d ? { ...d, enabled } : d))}
+              />
+              <span style={{ fontSize: 'var(--fl-font-sm)' }}>Allow tips (gifts) from viewers</span>
+            </label>
+            <strong style={{ fontSize: 'var(--fl-font-sm)' }}>Platform stickers (set by admin)</strong>
+            <span className="fl-hint">Standard tip options added by our team — toggle the ones you want to offer. Viewers send these as chat stickers.</span>
+            {(platformGifts.data ?? []).map((gift) => {
+              const all = tipsDraft.platformIds === null;
+              const checked = all || (tipsDraft.platformIds?.includes(gift.id) ?? false);
+              return (
+                <label key={gift.id} className="studio-platform-gift-row">
+                  <span aria-hidden style={{ fontSize: 20 }}>{gift.iconUrl ?? '🎁'}</span>
+                  <span className="studio-platform-gift-row__name">
+                    <strong>{gift.name}</strong>
+                    <span>{gift.tokenPrice} tokens</span>
+                  </span>
+                  <Toggle
+                    checked={checked}
+                    onChange={(on) =>
+                      setTipsDraft((d) => {
+                        if (!d) return d;
+                        const current = d.platformIds
+                          ? [...d.platformIds]
+                          : (platformGifts.data ?? []).map((g) => g.id);
+                        const next = on
+                          ? [...new Set([...current, gift.id])]
+                          : current.filter((id) => id !== gift.id);
+                        return { ...d, platformIds: next };
+                      })
+                    }
+                  />
+                </label>
+              );
+            })}
+            <strong style={{ fontSize: 'var(--fl-font-sm)' }}>Custom tip amounts (your own)</strong>
+            <span className="fl-hint">One-tap presets viewers see in your room. Empty list keeps only the standard gift catalogue.</span>
+            {tipsDraft.amounts.map((t, i) => (
+              <div key={i} className="studio-tip-row">
+                <input
+                  className="fl-input studio-tip-row__sticker"
+                  placeholder="Sticker (ex. 🌹)"
+                  maxLength={8}
+                  value={t.icon ?? ''}
+                  onChange={(e) =>
+                    setTipsDraft((d) =>
+                      d
+                        ? {
+                            ...d,
+                            amounts: d.amounts.map((x, xi) => (xi === i ? { ...x, icon: e.target.value } : x)),
+                          }
+                        : d,
+                    )
+                  }
+                />
+                <CurrencyInput
+                  currency="tokens"
+                  value={t.amountTokens}
+                  min={1}
+                  aria-label={`Tip ${i + 1} amount`}
+                  onChange={(amountTokens) =>
+                    setTipsDraft((d) =>
+                      d
+                        ? {
+                            ...d,
+                            amounts: d.amounts.map((x, xi) => (xi === i ? { ...x, amountTokens } : x)),
+                          }
+                        : d,
+                    )
+                  }
+                />
+                <input
+                  className="fl-input"
+                  placeholder="Label (e.g. Nice)"
+                  maxLength={24}
+                  value={t.label}
+                  onChange={(e) =>
+                    setTipsDraft((d) =>
+                      d
+                        ? {
+                            ...d,
+                            amounts: d.amounts.map((x, xi) => (xi === i ? { ...x, label: e.target.value } : x)),
+                          }
+                        : d,
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  className="studio-tip-row__remove"
+                  aria-label="Remove tip amount"
+                  onClick={() => setTipsDraft((d) => (d ? { ...d, amounts: d.amounts.filter((_, xi) => xi !== i) } : d))}
+                >
+                  <X size={13} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            <div className="fl-row" style={{ gap: 'var(--fl-space-2)' }}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setTipsDraft((d) => (d ? { ...d, amounts: [...d.amounts, { amountTokens: 50, label: '', icon: '' }] } : d))}
+                disabled={tipsDraft.amounts.length >= 8}
+              >
+                Add amount
+              </Button>
+            </div>
+            <div className="fl-row" style={{ justifyContent: 'flex-end' }}>
+              <Button variant="secondary" onClick={() => setTipsOpen(false)}>
+                Cancel
+              </Button>
+              <Button loading={savingTips} onClick={() => void saveTips()}>
+                Save changes
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal open={pinOpen} onClose={() => setPinOpen(false)} title="Pin a message">
+        <div className="fl-stack studio-pin-list">
+          <span className="fl-hint">Choose a message from the active chat to pin at the top for everyone.</span>
+          {activeChatMessages
+            .slice(-15)
+            .reverse()
+            .map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="studio-pin-row"
+                onClick={() => void pinMessage(m.id)}
+              >
+                <strong>{m.kind === 'gift' ? '💎 tip' : m.senderId === user?.id ? 'You' : m.senderId.slice(0, 8)}</strong>
+                <span>
+                  {m.kind === 'gift'
+                    ? 'sent a tip'
+                    : m.content.length > 60
+                      ? `${m.content.slice(0, 60)}…`
+                      : m.content}
+                </span>
+              </button>
+            ))}
         </div>
       </Modal>
 

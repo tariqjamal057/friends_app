@@ -5,6 +5,34 @@ import { PresenceService } from '../presence/presence.module';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 
+export interface TipAmountOption {
+  amountTokens: number;
+  label?: string;
+  iconUrl?: string | null;
+}
+
+export function parseIdList(json: unknown): string[] {
+  if (typeof json !== 'string') return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? (parsed as string[]).filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseTipAmounts(json: unknown): TipAmountOption[] {  if (typeof json !== 'string') return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as TipAmountOption[]).filter(
+      (t) => t && typeof t.amountTokens === 'number' && t.amountTokens > 0,
+    );
+  } catch {
+    return [];
+  }
+}
+
 @Injectable()
 export class StudioService {
   constructor(
@@ -67,6 +95,14 @@ export class StudioService {
       ethnicity?: string;
       bodyType?: string;
       hairColor?: string;
+      eyeColor?: string;
+      subculture?: string;
+      birthDate?: string;
+      interestedIn?: string[];
+      specifics?: string[];
+      socialLinks?: Array<{ platform: string; url: string }>;
+      avatarUrl?: string;
+      bannerUrl?: string;
       privateShows?: boolean;
     },
   ) {
@@ -81,6 +117,16 @@ export class StudioService {
     if (input.ethnicity !== undefined) data.ethnicity = input.ethnicity || null;
     if (input.bodyType !== undefined) data.bodyType = input.bodyType || null;
     if (input.hairColor !== undefined) data.hairColor = input.hairColor || null;
+    if (input.eyeColor !== undefined) data.eyeColor = input.eyeColor || null;
+    if (input.subculture !== undefined) data.subculture = input.subculture || null;
+    if (input.birthDate !== undefined) {
+      data.birthDate = input.birthDate ? new Date(input.birthDate) : null;
+    }
+    if (input.interestedIn) data.interestedIn = input.interestedIn;
+    if (input.specifics) data.specifics = input.specifics;
+    if (input.socialLinks !== undefined) data.socialLinks = JSON.stringify(input.socialLinks);
+    if (input.avatarUrl) data.avatarUrl = input.avatarUrl;
+    if (input.bannerUrl) data.bannerUrl = input.bannerUrl;
     if (input.privateShows !== undefined) data.privateShows = input.privateShows;
 
     return this.prisma.creatorProfile.upsert({
@@ -95,7 +141,7 @@ export class StudioService {
     });
   }
 
-  async applyVerification(userId: string, documentUrl?: string) {
+  async submitOnboarding(userId: string, input: { documentUrl?: string; selfieUrl?: string }) {
     const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
     if (!profile) {
       throw new AppError({ status: HttpStatus.FORBIDDEN, code: ErrorCode.FORBIDDEN, detail: 'Only creators can apply.' });
@@ -104,24 +150,39 @@ export class StudioService {
       throw new AppError({
         status: HttpStatus.CONFLICT,
         code: ErrorCode.VALIDATION_FAILED,
-        detail: 'Your verification request is already being reviewed.',
+        detail: 'Your application is already being reviewed.',
       });
     }
-    if (!documentUrl && !profile.idDocumentUrl) {
+    if (!profile.birthDate) {
       throw new AppError({
         status: HttpStatus.BAD_REQUEST,
         code: ErrorCode.VALIDATION_FAILED,
-        detail: 'Upload a government ID document before requesting verification.',
+        detail: 'Complete the profile details step before submitting.',
       });
     }
-    await this.prisma.creatorProfile.update({
-      where: { userId },
-      data: {
-        verificationStatus: 'pending',
-        ...(documentUrl ? { idDocumentUrl: documentUrl, idDocumentUploadedAt: new Date() } : {}),
-      },
-    });
-    return { ok: true };
+    const documentUrl = input.documentUrl ?? profile.idDocumentUrl;
+    const selfieUrl = input.selfieUrl ?? profile.selfieUrl;
+    if (!documentUrl || !selfieUrl) {
+      throw new AppError({
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.VALIDATION_FAILED,
+        detail: 'Upload a government ID and a selfie before submitting for approval.',
+      });
+    }
+
+    const data: Record<string, unknown> = {
+      verificationStatus: 'pending',
+      onboardingCompleted: true,
+      idDocumentUrl: documentUrl,
+      idDocumentUploadedAt: new Date(),
+      selfieUrl,
+    };
+
+    await this.prisma.$transaction([
+      this.prisma.creatorProfile.update({ where: { userId }, data }),
+      this.prisma.user.update({ where: { id: userId }, data: { status: 'pending_approval' } }),
+    ]);
+    return { ok: true, status: 'pending_approval' as const };
   }
 
   async creatorStatus(userId: string) {
@@ -147,6 +208,61 @@ export class StudioService {
     };
   }
 
+  async onboardingDraft(userId: string) {
+    const [profile, rates] = await Promise.all([
+      this.prisma.creatorProfile.findUnique({ where: { userId } }),
+      this.prisma.creatorRates.findUnique({ where: { creatorId: userId } }),
+    ]);
+    if (!profile) {
+      throw new AppError({ status: HttpStatus.FORBIDDEN, code: ErrorCode.FORBIDDEN, detail: 'Only creators can access the studio.' });
+    }
+    return {
+      displayName: profile.displayName,
+      bio: profile.bio,
+      avatarUrl: profile.avatarUrl,
+      bannerUrl: profile.bannerUrl,
+      languages: profile.languages,
+      birthDate: profile.birthDate?.toISOString() ?? null,
+      interestedIn: profile.interestedIn,
+      bodyType: profile.bodyType,
+      ethnicity: profile.ethnicity,
+      specifics: profile.specifics,
+      hairColor: profile.hairColor,
+      eyeColor: profile.eyeColor,
+      subculture: profile.subculture,
+      socialLinks: this.parseSocialLinks(profile.socialLinks),
+      idDocumentUrl: profile.idDocumentUrl,
+      selfieUrl: profile.selfieUrl,
+      onboardingCompleted: profile.onboardingCompleted,
+      verificationStatus: profile.verificationStatus,
+      rates: rates
+        ? {
+            privateRatePerMinTokens: rates.privateRatePerMinTokens,
+            exclusivePrivateRatePerMinTokens: rates.exclusivePrivateRatePerMinTokens,
+            spyingRatePerMinTokens: rates.spyingRatePerMinTokens,
+            groupShowRatePerMinTokens: rates.groupShowRatePerMinTokens,
+            ticketShowPriceTokens: rates.ticketShowPriceTokens,
+          }
+        : {
+            privateRatePerMinTokens: 0,
+            exclusivePrivateRatePerMinTokens: 0,
+            spyingRatePerMinTokens: 0,
+            groupShowRatePerMinTokens: 0,
+            ticketShowPriceTokens: 0,
+          },
+    };
+  }
+
+  private parseSocialLinks(json: unknown): Array<{ platform: string; url: string }> {
+    if (typeof json !== 'string') return [];
+    try {
+      const parsed = JSON.parse(json) as unknown;
+      return Array.isArray(parsed) ? (parsed as Array<{ platform: string; url: string }>) : [];
+    } catch {
+      return [];
+    }
+  }
+
   async moderationFilters(userId: string) {
     const profile = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { wordFilters: true } });
     return { wordFilters: profile?.wordFilters ?? [] };
@@ -170,14 +286,18 @@ export class StudioService {
 
   async rates(userId: string) {
     const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: userId } });
-    return rates ?? {
-      creatorId: userId,
-      voiceRatePerMinTokens: 0,
-      videoRatePerMinTokens: 0,
-      groupRoomPriceTokens: 0,
-      giftsEnabled: true,
-      scheduleLeadMinutes: 5,
-    };
+    return rates
+      ? { ...rates, customTipAmounts: parseTipAmounts(rates.customTipAmounts), enabledGiftIds: rates.enabledGiftIds ? parseIdList(rates.enabledGiftIds) : null }
+      : {
+          creatorId: userId,
+          voiceRatePerMinTokens: 0,
+          videoRatePerMinTokens: 0,
+          groupRoomPriceTokens: 0,
+          giftsEnabled: true,
+          customTipAmounts: [],
+          enabledGiftIds: [],
+          scheduleLeadMinutes: 5,
+        };
   }
 
   async updateRates(
@@ -185,30 +305,63 @@ export class StudioService {
     input: {
       voiceRatePerMinTokens?: number;
       videoRatePerMinTokens?: number;
+      privateRatePerMinTokens?: number;
+      exclusivePrivateRatePerMinTokens?: number;
+      spyingRatePerMinTokens?: number;
+      groupShowRatePerMinTokens?: number;
+      ticketShowPriceTokens?: number;
       groupRoomPriceTokens?: number;
       giftsEnabled?: boolean;
+      customTipAmounts?: TipAmountOption[];
+      /** Creator selection of admin-defined sticker ids; null = all. */
+      enabledGiftIds?: string[] | null;
       scheduleLeadMinutes?: number;
     },
   ) {
+    const customTipAmounts =
+      input.customTipAmounts !== undefined
+        ? {
+            customTipAmounts: input.customTipAmounts.length
+              ? JSON.stringify(input.customTipAmounts)
+              : null,
+          }
+        : {};
     const rates = await this.prisma.creatorRates.upsert({
       where: { creatorId: userId },
       update: {
         ...(input.voiceRatePerMinTokens !== undefined ? { voiceRatePerMinTokens: input.voiceRatePerMinTokens } : {}),
         ...(input.videoRatePerMinTokens !== undefined ? { videoRatePerMinTokens: input.videoRatePerMinTokens } : {}),
+        ...(input.privateRatePerMinTokens !== undefined ? { privateRatePerMinTokens: input.privateRatePerMinTokens } : {}),
+        ...(input.exclusivePrivateRatePerMinTokens !== undefined ? { exclusivePrivateRatePerMinTokens: input.exclusivePrivateRatePerMinTokens } : {}),
+        ...(input.spyingRatePerMinTokens !== undefined ? { spyingRatePerMinTokens: input.spyingRatePerMinTokens } : {}),
+        ...(input.groupShowRatePerMinTokens !== undefined ? { groupShowRatePerMinTokens: input.groupShowRatePerMinTokens } : {}),
+        ...(input.ticketShowPriceTokens !== undefined ? { ticketShowPriceTokens: input.ticketShowPriceTokens } : {}),
         ...(input.groupRoomPriceTokens !== undefined ? { groupRoomPriceTokens: input.groupRoomPriceTokens } : {}),
         ...(input.giftsEnabled !== undefined ? { giftsEnabled: input.giftsEnabled } : {}),
+        ...customTipAmounts,
         ...(input.scheduleLeadMinutes !== undefined ? { scheduleLeadMinutes: input.scheduleLeadMinutes } : {}),
       },
       create: {
         creatorId: userId,
         voiceRatePerMinTokens: input.voiceRatePerMinTokens ?? 0,
         videoRatePerMinTokens: input.videoRatePerMinTokens ?? 0,
+        privateRatePerMinTokens: input.privateRatePerMinTokens ?? 0,
+        exclusivePrivateRatePerMinTokens: input.exclusivePrivateRatePerMinTokens ?? 0,
+        spyingRatePerMinTokens: input.spyingRatePerMinTokens ?? 0,
+        groupShowRatePerMinTokens: input.groupShowRatePerMinTokens ?? 0,
+        ticketShowPriceTokens: input.ticketShowPriceTokens ?? 0,
         groupRoomPriceTokens: input.groupRoomPriceTokens ?? 0,
         giftsEnabled: input.giftsEnabled ?? true,
+        ...(input.customTipAmounts !== undefined
+          ? { customTipAmounts: input.customTipAmounts.length ? JSON.stringify(input.customTipAmounts) : null }
+          : {}),
+        ...(input.enabledGiftIds !== undefined
+          ? { enabledGiftIds: input.enabledGiftIds && input.enabledGiftIds.length ? JSON.stringify(input.enabledGiftIds) : null }
+          : {}),
         scheduleLeadMinutes: input.scheduleLeadMinutes ?? 5,
       },
     });
-    return rates;
+    return { ...rates, customTipAmounts: parseTipAmounts(rates.customTipAmounts) };
   }
 
   async sessionRequests(userId: string) {
