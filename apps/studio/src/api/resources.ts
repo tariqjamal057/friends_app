@@ -10,6 +10,9 @@ import type {
   ScheduledCall,
   ScheduledStreamDto,
   VerificationStatus,
+  CreatorVideo,
+  CreatorPhoto,
+  CreatorAlbum,
 } from '@friend-live/contracts';
 import { api, tokenStore } from './client';
 
@@ -287,4 +290,20 @@ export const messagesApi = {
     api.get<{ items: Message[] }>(`/conversations/${conversationId}/messages`),
   send: (conversationId: string, content: string) =>
     api.post<Message>(`/conversations/${conversationId}/messages`, { content, kind: 'text' }),
+};
+
+// --- Profile media (creator videos / photos) ---
+
+export const studioContentApi = {
+  videos: (creatorId: string) => api.get<CreatorVideo[]>(`/creators/${creatorId}/videos`),
+  photos: (creatorId: string) => api.get<CreatorPhoto[]>(`/creators/${creatorId}/photos`),
+  albums: (creatorId: string) => api.get<CreatorAlbum[]>(`/creators/${creatorId}/albums`),
+  addVideo: (input: { title: string; url: string; thumbnailUrl?: string; durationSec?: number; visibility?: string }) =>
+    api.post<CreatorVideo>('/studio/content/video', input),
+  addPhoto: (input: { url: string; albumId?: string; visibility?: string }) =>
+    api.post<CreatorPhoto>('/studio/content/photo', input),
+  addAlbum: (input: { name: string; visibility?: string }) =>
+    api.post<CreatorAlbum>('/studio/content/album', input),
+  deleteVideo: (id: string) => api.delete<{ ok: boolean }>(`/studio/content/video/${id}`),
+  deletePhoto: (id: string) => api.delete<{ ok: boolean }>(`/studio/content/photo/${id}`),
 };

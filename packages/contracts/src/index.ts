@@ -6,6 +6,7 @@ export * from './types/call';
 export * from './types/chat';
 export * from './types/gift';
 export * from './types/membership';
+export * from './types/media';
 export * from './types/notification';
 export * from './types/payment';
 export * from './types/report';

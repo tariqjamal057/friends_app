@@ -17,6 +17,11 @@ const ALLOWED_MIME = new Set([
   'application/pdf',
 ]);
 
+// Creator profile media (CRE-02): short VODs use the same pipeline but a
+// larger ceiling — raise here when moving to MinIO/S3 storage.
+const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const MAX_VIDEO_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
+
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 export function uploadsDir(): string {
@@ -46,10 +51,24 @@ export class UploadsController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
-      limits: { fileSize: MAX_FILE_SIZE },
+      limits: { fileSize: MAX_VIDEO_FILE_SIZE },
       fileFilter: (_req, file, cb) => {
+        if (ALLOWED_VIDEO_MIME.has(file.mimetype)) {
+          cb(null, true);
+          return;
+        }
         if (!ALLOWED_MIME.has(file.mimetype)) {
-          cb(new BadRequestException('Only JPEG, PNG, WEBP, HEIC images or PDF files are allowed.'), false);
+          cb(
+            new BadRequestException(
+              'Only JPEG, PNG, WEBP, HEIC images, PDF, MP4/WEBM/MOV video files are allowed.',
+            ),
+            false,
+          );
+          return;
+        }
+        // Non-video media keeps the tighter image/PDF ceiling.
+        if (file.size > MAX_FILE_SIZE) {
+          cb(new BadRequestException('File exceeds the 10 MB limit for images and PDFs.'), false);
           return;
         }
         cb(null, true);

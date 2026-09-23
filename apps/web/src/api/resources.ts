@@ -34,8 +34,18 @@ import type {
   SupportTicketDto,
   SupportMessageDto,
   ScheduledCall,
+  CreatorVideo,
+  CreatorPhoto,
+  CreatorAlbum,
 } from '@friend-live/contracts';
 import { api } from './client';
+
+export const contentApi = {
+  videos: (creatorId: string) => api.get<CreatorVideo[]>(`/creators/${creatorId}/videos`),
+  photos: (creatorId: string) => api.get<CreatorPhoto[]>(`/creators/${creatorId}/photos`),
+  albums: (creatorId: string) => api.get<CreatorAlbum[]>(`/creators/${creatorId}/albums`),
+  viewVideo: (videoId: string) => api.post<{ ok: boolean }>(`/creators/videos/${videoId}/view`),
+};
 
 export const callsApi = {
   forCreator: (creatorId: string) => api.get<ScheduledCall[]>(`/calls/creator/${creatorId}`),

@@ -281,6 +281,9 @@ model User {
   scheduledStreams ScheduledStream[]
   scheduledCalls  ScheduledCall[]
   callBookings    CallBooking[]
+  creatorVideos   CreatorVideo[]
+  creatorPhotos   CreatorPhoto[]
+  creatorAlbums   CreatorAlbum[]
 
   @@map("users")
 }
@@ -392,6 +395,50 @@ model CreatorRates {
   scheduleLeadMinutes     Int    @default(5)
 
   @@map("creator_rates")
+}
+
+model CreatorAlbum {
+  id         String          @id @default(uuid())
+  creatorId  String
+  creator    User            @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  name       String
+  visibility String          @default("public")
+  photoCount Int             @default(0)
+  photos     CreatorPhoto[]
+  createdAt  DateTime        @default(now())
+
+  @@index([creatorId])
+  @@map("creator_albums")
+}
+
+model CreatorPhoto {
+  id         String         @id @default(uuid())
+  creatorId  String
+  creator    User           @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  albumId    String?
+  album      CreatorAlbum?  @relation(fields: [albumId], references: [id], onDelete: SetNull)
+  url        String
+  visibility String         @default("public")
+  createdAt  DateTime       @default(now())
+
+  @@index([creatorId])
+  @@map("creator_photos")
+}
+
+model CreatorVideo {
+  id           String   @id @default(uuid())
+  creatorId    String
+  creator      User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title        String
+  url          String
+  thumbnailUrl String?
+  durationSec  Int?
+  views        Int      @default(0)
+  visibility   String   @default("public")
+  createdAt    DateTime @default(now())
+
+  @@index([creatorId])
+  @@map("creator_videos")
 }
 
 model Follow {

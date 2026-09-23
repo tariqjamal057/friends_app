@@ -29,6 +29,11 @@ export interface ChatRequest {
   conversationId?: string | null;
 }
 
+export interface CreatorSocialLink {
+  platform: string;
+  url: string;
+}
+
 export interface CreatorProfile {
   userId: string;
   displayName: string;
@@ -40,10 +45,15 @@ export interface CreatorProfile {
   subcategories: string[];
   languages: string[];
   country?: string | null;
+  age?: number | null;
   ageGroup?: string | null;
   ethnicity?: string | null;
   bodyType?: string | null;
   hairColor?: string | null;
+  eyeColor?: string | null;
+  subculture?: string | null;
+  interestedIn?: string[];
+  socialLinks?: CreatorSocialLink[];
   privateShows: boolean;
   popular: boolean;
   verificationStatus: VerificationStatus;

@@ -1,7 +1,8 @@
-import { CalendarClock, SlidersHorizontal, UserRound, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarClock, Images, SlidersHorizontal, UserRound, Wallet, type LucideIcon } from 'lucide-react';
 import { ProfileSettingsPage } from '../pages/ProfileSettingsPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
 import { RatesPage } from '../pages/RatesPage';
+import { MediaPage } from '../pages/MediaPage';
 import { MembershipsPage } from '../pages/MembershipsPage';
 import { ModerationPage } from '../pages/ModerationPage';
 import { SchedulePage } from '../pages/SchedulePage';
@@ -12,11 +13,12 @@ import { SessionsPage } from '../pages/SessionsPage';
 const TABS: { id: ConsoleTab; label: string; icon: LucideIcon }[] = [
   { id: 'details', label: 'My details', icon: UserRound },
   { id: 'controls', label: 'Show controls', icon: SlidersHorizontal },
+  { id: 'content', label: 'My content', icon: Images },
   { id: 'feed', label: 'Feed', icon: CalendarClock },
   { id: 'money', label: 'Money', icon: Wallet },
 ];
 
-export type ConsoleTab = 'details' | 'controls' | 'feed' | 'money';
+export type ConsoleTab = 'details' | 'controls' | 'content' | 'feed' | 'money';
 
 export function normalizeTab(value: string | null): ConsoleTab {
   return TABS.some((tab) => tab.id === value) ? (value as ConsoleTab) : 'details';
@@ -49,6 +51,11 @@ export function ConsolePanels({ tab }: { tab: ConsoleTab }) {
         <div className="studio-console__grid studio-console__grid--details">
           <ProfileSettingsPage />
           <OnboardingPage />
+        </div>
+      ) : null}
+      {tab === 'content' ? (
+        <div className="studio-console__grid">
+          <MediaPage />
         </div>
       ) : null}
       {tab === 'controls' ? (

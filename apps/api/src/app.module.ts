@@ -6,6 +6,7 @@ import { AdminModule } from './admin/admin.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
+import { CreatorContentModule } from './creator-content/creator-content.module';
 import { CallsModule } from './calls/calls.module';
 import { ChatModule } from './chat/chat.module';
 import { ChatRequestsModule } from './chat-requests/chat-requests.module';
@@ -46,6 +47,7 @@ import { UploadsModule } from './uploads/uploads.module';
     AuthModule,
     UsersModule,
     CategoriesModule,
+    CreatorContentModule,
     StreamsModule,
     StudioModule,
     ScheduleModule,

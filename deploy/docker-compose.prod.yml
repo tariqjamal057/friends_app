@@ -103,6 +103,10 @@ services:
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      UPLOAD_DIR: /app/apps/api/uploads
+    volumes:
+      - uploads_data:/app/apps/api/uploads
     networks: [app]
 
   web:
@@ -180,3 +184,4 @@ volumes:
   redis_data:
   caddy_data:
   caddy_config:
+  uploads_data:

@@ -3412,3 +3412,210 @@ video {
 .fl-camera .fl-hidden {
   display: none;
 }
+
+/* ---------- Creator profile hero (CRE-01) ---------- */
+.fl-creator-hero {
+  background: var(--fl-surface);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-lg);
+  overflow: hidden;
+  box-shadow: var(--fl-shadow-sm);
+}
+
+.fl-creator-hero__banner {
+  position: relative;
+  height: 160px;
+  background: radial-gradient(circle at 10% 0%, rgba(218, 112, 214, 0.4), transparent 40%),
+    radial-gradient(circle at 83% 10%, rgba(91, 32, 86, 0.6), transparent 46%),
+    linear-gradient(135deg, #3e183e, #882e80 54%, #d66bc7);
+}
+
+@media (min-width: 768px) {
+  .fl-creator-hero__banner {
+    height: 200px;
+  }
+}
+
+.fl-creator-hero__banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fl-creator-hero__identity {
+  align-items: flex-start;
+  margin-top: calc(-1 * var(--fl-space-6));
+  gap: var(--fl-space-4);
+  position: relative;
+}
+
+.fl-creator-hero .fl-avatar {
+  border: 3px solid var(--fl-surface);
+  border-radius: var(--fl-radius-md);
+}
+
+.fl-creator-hero__name {
+  font-size: var(--fl-font-xl);
+  margin: 0;
+}
+
+.fl-creator-hero__actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .fl-creator-hero__actions {
+    width: 100%;
+  }
+}
+
+/* ---------- Creator "My Information" panel (CRE-01) ---------- */
+.fl-creator-info {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fl-creator-info__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-2) 0;
+  border-bottom: 1px solid var(--fl-neutral-100);
+}
+
+.fl-creator-info__row:last-child {
+  border-bottom: none;
+}
+
+.fl-creator-info dt {
+  font-size: var(--fl-font-sm);
+}
+
+.fl-creator-info dd {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+  text-align: right;
+}
+
+.fl-creator-info__chip {
+  background: var(--fl-brand-wash);
+  color: var(--fl-brand-text);
+  font-size: var(--fl-font-xs);
+  font-weight: 700;
+  padding: 2px var(--fl-space-2);
+  border-radius: var(--fl-radius-full);
+}
+
+/* ---------- Creator profile two-column layout ---------- */
+.fl-creator-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--fl-space-5);
+}
+
+@media (min-width: 960px) {
+  .fl-creator-columns {
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  }
+}
+
+/* ---------- Creator media tabs (CRE-02) ---------- */
+.fl-creator-media {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--fl-space-4);
+}
+
+.fl-creator-media--photos {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.fl-creator-media__item {
+  text-align: left;
+  padding: 0;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-surface);
+  overflow: hidden;
+  cursor: pointer;
+  transition: box-shadow var(--fl-motion-base), transform var(--fl-motion-base);
+  display: block;
+}
+
+.fl-creator-media__item:hover {
+  box-shadow: var(--fl-shadow-md);
+  transform: translateY(-2px);
+}
+
+.fl-creator-media__frame {
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: var(--fl-neutral-200);
+}
+
+.fl-creator-media__frame img,
+.fl-creator-media__photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fl-creator-media__item .fl-creator-media__photo {
+  aspect-ratio: 1 / 1;
+}
+
+.fl-creator-media__title {
+  display: block;
+  padding: var(--fl-space-2) var(--fl-space-2) 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fl-creator-media__meta {
+  display: block;
+  padding: 0 var(--fl-space-2) var(--fl-space-2);
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+}
+
+/* ---------- Creator video player overlay ---------- */
+.fl-creator-player {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+}
+
+.fl-creator-player__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--fl-scrim);
+  border: none;
+  cursor: pointer;
+}
+
+.fl-creator-player__panel {
+  position: relative;
+  width: min(920px, calc(100vw - var(--fl-space-6)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-3);
+  align-items: flex-end;
+}
+
+.fl-creator-player__video {
+  width: 100%;
+  max-height: calc(100vh - 120px);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-media-bg);
+}
