@@ -191,6 +191,7 @@ enum TicketSenderType {
 }
 
 enum PayoutStatus {
+  requested
   pending
   processing
   paid
@@ -228,62 +229,62 @@ enum CallBookingStatus {
 }
 
 model User {
-  id             String     @id @default(uuid())
-  email          String?    @unique
-  phone          String?    @unique
-  passwordHash   String?
-  role           UserRole   @default(viewer)
-  status         UserStatus @default(active)
-  displayName    String?
-  bio            String?
-  avatarUrl      String?
-  emailVerified  Boolean    @default(false)
-  phoneVerified  Boolean    @default(false)
-  twoFactorEnabled Boolean  @default(false)
+  id               String     @id @default(uuid())
+  email            String?    @unique
+  phone            String?    @unique
+  passwordHash     String?
+  role             UserRole   @default(viewer)
+  status           UserStatus @default(active)
+  displayName      String?
+  bio              String?
+  avatarUrl        String?
+  emailVerified    Boolean    @default(false)
+  phoneVerified    Boolean    @default(false)
+  twoFactorEnabled Boolean    @default(false)
   preferences      Json?
   privacy          Json?
   lastLoginAt      DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
-  creatorProfile  CreatorProfile?
-  creatorRates    CreatorRates?
-  sessions        UserSession[]
-  otpCodes        OtpCode[]
-  passwordResets  PasswordReset[]
-  rooms           Room[]
-  participants    RoomParticipant[]
-  messages        Message[]
-  followsGiven    Follow[]  @relation("follower")
-  followsReceived Follow[]  @relation("creator")
-  blocksGiven     Block[]   @relation("blocker")
-  blocksReceived  Block[]   @relation("blocked")
-  ledgerEntries   TokenLedger[]
-  paymentOrders   PaymentOrder[]
-  giftsSent       Gift[]    @relation("giftSender")
-  giftsReceived   Gift[]    @relation("giftRecipient")
-  chatRequestCreator ChatRequest[] @relation("chatRequestCreator")
-  chatRequestViewer  ChatRequest[] @relation("chatRequestViewer")
-  sessionsAsCreator PrivateSession[] @relation("sessionCreator")
-  sessionsAsViewer  PrivateSession[] @relation("sessionViewer")
-  memberships     Membership[]
-  membershipPlans MembershipPlan[]
-  notifications   Notification[]
+  creatorProfile      CreatorProfile?
+  creatorRates        CreatorRates?
+  sessions            UserSession[]
+  otpCodes            OtpCode[]
+  passwordResets      PasswordReset[]
+  rooms               Room[]
+  participants        RoomParticipant[]
+  messages            Message[]
+  followsGiven        Follow[]             @relation("follower")
+  followsReceived     Follow[]             @relation("creator")
+  blocksGiven         Block[]              @relation("blocker")
+  blocksReceived      Block[]              @relation("blocked")
+  ledgerEntries       TokenLedger[]
+  paymentOrders       PaymentOrder[]
+  giftsSent           Gift[]               @relation("giftSender")
+  giftsReceived       Gift[]               @relation("giftRecipient")
+  chatRequestCreator  ChatRequest[]        @relation("chatRequestCreator")
+  chatRequestViewer   ChatRequest[]        @relation("chatRequestViewer")
+  sessionsAsCreator   PrivateSession[]     @relation("sessionCreator")
+  sessionsAsViewer    PrivateSession[]     @relation("sessionViewer")
+  memberships         Membership[]
+  membershipPlans     MembershipPlan[]
+  notifications       Notification[]
   conversationMembers ConversationMember[]
-  reportsFiled    Report[]         @relation("reportReporter")
-  reportsModerated Report[]        @relation("reportModerator")
-  moderationGiven ModerationAction[] @relation("moderationModerator")
-  moderationReceived ModerationAction[] @relation("moderationTarget")
-  supportTickets  SupportTicket[]
-  supportMessages SupportMessage[]
-  auditLogs       AuditLog[]
-  payouts         Payout[]
-  scheduledStreams ScheduledStream[]
-  scheduledCalls  ScheduledCall[]
-  callBookings    CallBooking[]
-  creatorVideos   CreatorVideo[]
-  creatorPhotos   CreatorPhoto[]
-  creatorAlbums   CreatorAlbum[]
+  reportsFiled        Report[]             @relation("reportReporter")
+  reportsModerated    Report[]             @relation("reportModerator")
+  moderationGiven     ModerationAction[]   @relation("moderationModerator")
+  moderationReceived  ModerationAction[]   @relation("moderationTarget")
+  supportTickets      SupportTicket[]
+  supportMessages     SupportMessage[]
+  auditLogs           AuditLog[]
+  payouts             Payout[]
+  scheduledStreams    ScheduledStream[]
+  scheduledCalls      ScheduledCall[]
+  callBookings        CallBooking[]
+  creatorVideos       CreatorVideo[]
+  creatorPhotos       CreatorPhoto[]
+  creatorAlbums       CreatorAlbum[]
 
   @@map("users")
 }
@@ -333,93 +334,93 @@ model PasswordReset {
 }
 
 model CreatorProfile {
-  userId             String             @id
-  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  displayName        String
-  handle             String             @unique
-  bio                String?
-  avatarUrl          String?
-  bannerUrl          String?
-  categories         String[]           @default([])
-  subcategories      String[]           @default([])
-  languages          String[]           @default([])
-  country            String?
-  ageGroup           String?
-  age                Int?
-  gender             String?
-  sexuality          String?
-  weightKg           Int?
-  whatsapp           String?
-  ethnicity          String?
-  bodyType           String?
-  hairColor          String?
-  eyeColor           String?
-  subculture         String?
-  birthDate          DateTime?
-  interestedIn       String[]             @default([])
-  specifics          String[]             @default([])
-  socialLinks        Json                 @default("[]")
-  selfieUrl          String?
-  onboardingCompleted Boolean             @default(false)
-  idDocumentUrl      String?
+  userId               String             @id
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName          String
+  handle               String             @unique
+  bio                  String?
+  avatarUrl            String?
+  bannerUrl            String?
+  categories           String[]           @default([])
+  subcategories        String[]           @default([])
+  languages            String[]           @default([])
+  country              String?
+  ageGroup             String?
+  age                  Int?
+  gender               String?
+  sexuality            String?
+  weightKg             Int?
+  whatsapp             String?
+  ethnicity            String?
+  bodyType             String?
+  hairColor            String?
+  eyeColor             String?
+  subculture           String?
+  birthDate            DateTime?
+  interestedIn         String[]           @default([])
+  specifics            String[]           @default([])
+  socialLinks          Json               @default("[]")
+  selfieUrl            String?
+  onboardingCompleted  Boolean            @default(false)
+  idDocumentUrl        String?
   idDocumentUploadedAt DateTime?
-  privateShows       Boolean            @default(false)
-  popular            Boolean            @default(false)
-  verificationStatus VerificationStatus @default(unverified)
-  presence           CreatorStatus      @default(offline)
-  isAvailable        Boolean            @default(false)
-  wordFilters        String[]           @default([])
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  privateShows         Boolean            @default(false)
+  popular              Boolean            @default(false)
+  verificationStatus   VerificationStatus @default(unverified)
+  presence             CreatorStatus      @default(offline)
+  isAvailable          Boolean            @default(false)
+  wordFilters          String[]           @default([])
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   @@map("creator_profiles")
 }
 
 model CreatorRates {
-  creatorId               String @id
-  creator                 User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  voiceRatePerMinTokens   Int    @default(0)
-  videoRatePerMinTokens   Int    @default(0)
-  privateRatePerMinTokens Int    @default(0)
-  exclusivePrivateRatePerMinTokens Int @default(0)
-  spyingRatePerMinTokens  Int    @default(0)
-  groupShowRatePerMinTokens Int  @default(0)
-  ticketShowPriceTokens   Int    @default(0)
-  groupRoomPriceTokens    Int    @default(0)
-  giftsEnabled            Boolean @default(true)
+  creatorId                        String  @id
+  creator                          User    @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  voiceRatePerMinTokens            Int     @default(0)
+  videoRatePerMinTokens            Int     @default(0)
+  privateRatePerMinTokens          Int     @default(0)
+  exclusivePrivateRatePerMinTokens Int     @default(0)
+  spyingRatePerMinTokens           Int     @default(0)
+  groupShowRatePerMinTokens        Int     @default(0)
+  ticketShowPriceTokens            Int     @default(0)
+  groupRoomPriceTokens             Int     @default(0)
+  giftsEnabled                     Boolean @default(true)
   // JSON array of creator-selected *platform* gift ids (admin-defined
   // stickers); null means every active catalog gift is offered.
-  enabledGiftIds          String?
+  enabledGiftIds                   String?
   // JSON array of creator-defined tip presets: [{amountTokens, label?, iconUrl?}]
-  customTipAmounts        String?
-  scheduleLeadMinutes     Int    @default(5)
+  customTipAmounts                 String?
+  scheduleLeadMinutes              Int     @default(5)
 
   @@map("creator_rates")
 }
 
 model CreatorAlbum {
-  id         String          @id @default(uuid())
+  id         String         @id @default(uuid())
   creatorId  String
-  creator    User            @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator    User           @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   name       String
-  visibility String          @default("public")
-  photoCount Int             @default(0)
+  visibility String         @default("public")
+  photoCount Int            @default(0)
   photos     CreatorPhoto[]
-  createdAt  DateTime        @default(now())
+  createdAt  DateTime       @default(now())
 
   @@index([creatorId])
   @@map("creator_albums")
 }
 
 model CreatorPhoto {
-  id         String         @id @default(uuid())
+  id         String        @id @default(uuid())
   creatorId  String
-  creator    User           @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator    User          @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   albumId    String?
-  album      CreatorAlbum?  @relation(fields: [albumId], references: [id], onDelete: SetNull)
+  album      CreatorAlbum? @relation(fields: [albumId], references: [id], onDelete: SetNull)
   url        String
-  visibility String         @default("public")
-  createdAt  DateTime       @default(now())
+  visibility String        @default("public")
+  createdAt  DateTime      @default(now())
 
   @@index([creatorId])
   @@map("creator_photos")
@@ -481,50 +482,50 @@ model Category {
 }
 
 model Subcategory {
-  id         String   @id @default(uuid())
-  name       String
-  slug       String   @unique
-  categoryId String
-  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  sortOrder  Int      @default(0)
-  active    Boolean  @default(true)
-  rooms     Room[]
+  id           String        @id @default(uuid())
+  name         String
+  slug         String        @unique
+  categoryId   String
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  sortOrder    Int           @default(0)
+  active       Boolean       @default(true)
+  rooms        Room[]
   homeSections HomeSection[]
-  createdAt DateTime @default(now())
+  createdAt    DateTime      @default(now())
 
   @@index([categoryId])
   @@map("subcategories")
 }
 
 model Room {
-  id                  String      @id @default(uuid())
+  id                  String            @id @default(uuid())
   creatorId           String
-  creator             User        @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  type                RoomType    @default(public)
+  creator             User              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  type                RoomType          @default(public)
   title               String
   description         String?
   categoryId          String?
-  category            Category?   @relation(fields: [categoryId], references: [id])
+  category            Category?         @relation(fields: [categoryId], references: [id])
   subcategoryId       String?
-  subcategory         Subcategory? @relation(fields: [subcategoryId], references: [id])
+  subcategory         Subcategory?      @relation(fields: [subcategoryId], references: [id])
   language            String?
-  status              RoomStatus  @default(scheduled)
-  priceTokens         Int         @default(0)
-  participantLimit    Int         @default(0)
-  currentParticipants Int         @default(0)
-  viewCount           Int         @default(0)
+  status              RoomStatus        @default(scheduled)
+  priceTokens         Int               @default(0)
+  participantLimit    Int               @default(0)
+  currentParticipants Int               @default(0)
+  viewCount           Int               @default(0)
   lastOpenedAt        DateTime?
   startedAt           DateTime?
   endedAt             DateTime?
   mediasoupRoomId     String?
   parentRoomId        String?
-  parentRoom          Room?       @relation("room_parent", fields: [parentRoomId], references: [id], onDelete: Cascade)
-  childRooms          Room[]      @relation("room_parent")
+  parentRoom          Room?             @relation("room_parent", fields: [parentRoomId], references: [id], onDelete: Cascade)
+  childRooms          Room[]            @relation("room_parent")
   scheduledForAt      DateTime?
   participants        RoomParticipant[]
   conversations       Conversation[]
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
 
   @@index([status])
   @@index([categoryId])
@@ -571,14 +572,14 @@ model RoomParticipant {
 }
 
 model Conversation {
-  id            String    @id @default(uuid())
-  type          String    @default("room")
+  id            String               @id @default(uuid())
+  type          String               @default("room")
   roomId        String?
-  room          Room?     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  room          Room?                @relation(fields: [roomId], references: [id], onDelete: Cascade)
   lastMessageAt DateTime?
   members       ConversationMember[]
   messages      Message[]
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime             @default(now())
 
   @@index([roomId])
   @@map("conversations")
@@ -618,24 +619,24 @@ model PinnedMessage {
   messageId String
   pinnedBy  String
   expiresAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@id([roomId, messageId])
   @@map("pinned_messages")
 }
 
 model TokenLedger {
-  id             String        @id @default(uuid())
+  id             String          @id @default(uuid())
   userId         String
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   direction      LedgerDirection
   amountTokens   Int
   reason         LedgerReason
   refType        String?
   refId          String?
   balanceAfter   Int
-  idempotencyKey String        @unique
-  createdAt      DateTime      @default(now())
+  idempotencyKey String          @unique
+  createdAt      DateTime        @default(now())
 
   @@index([userId, createdAt])
   @@map("token_ledger")
@@ -715,17 +716,17 @@ model GiftCatalog {
 }
 
 model Gift {
-  id             String      @id @default(uuid())
+  id             String       @id @default(uuid())
   roomId         String
   senderId       String
   recipientId    String
   giftId         String?
   amountTokens   Int
-  idempotencyKey String      @unique
-  sender         User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
-  recipient      User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  idempotencyKey String       @unique
+  sender         User         @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User         @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   gift           GiftCatalog? @relation(fields: [giftId], references: [id])
-  createdAt      DateTime    @default(now())
+  createdAt      DateTime     @default(now())
 
   @@index([roomId])
   @@index([senderId])
@@ -733,22 +734,22 @@ model Gift {
 }
 
 model PrivateSession {
-  id                String               @id @default(uuid())
-  creatorId         String
-  viewerId          String
-  creator           User                 @relation("sessionCreator", fields: [creatorId], references: [id], onDelete: Cascade)
-  viewer            User                 @relation("sessionViewer", fields: [viewerId], references: [id], onDelete: Cascade)
-  type              PrivateSessionType
-  status            PrivateSessionStatus @default(requested)
-  ratePerMinTokens  Int
-  startedAt         DateTime?
-  endedAt           DateTime?
-  durationSec       Int                  @default(0)
-  totalTokens       Int                  @default(0)
-  mediasoupRoomId   String?
-  billingTicks      SessionBillingTick[]
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  id               String               @id @default(uuid())
+  creatorId        String
+  viewerId         String
+  creator          User                 @relation("sessionCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  viewer           User                 @relation("sessionViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  type             PrivateSessionType
+  status           PrivateSessionStatus @default(requested)
+  ratePerMinTokens Int
+  startedAt        DateTime?
+  endedAt          DateTime?
+  durationSec      Int                  @default(0)
+  totalTokens      Int                  @default(0)
+  mediasoupRoomId  String?
+  billingTicks     SessionBillingTick[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
   @@index([creatorId, status])
   @@index([viewerId])
@@ -874,15 +875,15 @@ model ModerationAction {
 }
 
 model SupportTicket {
-  id        String        @id @default(uuid())
+  id        String         @id @default(uuid())
   userId    String
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   category  String
   subject   String
-  status    TicketStatus  @default(open)
+  status    TicketStatus   @default(open)
   priority  TicketPriority @default(normal)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   messages SupportMessage[]
 
@@ -934,9 +935,9 @@ model HelpArticle {
 }
 
 model AuditLog {
-  id         String  @id @default(uuid())
+  id         String   @id @default(uuid())
   actorId    String?
-  actor      User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
   action     String
   entityType String
   entityId   String?
@@ -962,17 +963,23 @@ model FeatureFlag {
 }
 
 model Payout {
-  id        String       @id @default(uuid())
-  creatorId String
-  creator   User         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  amountInr Int
-  tokens    Int?
-  status    PayoutStatus @default(pending)
-  reference String?
-  period    String
-  notes     String?
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id          String       @id @default(uuid())
+  creatorId   String
+  creator     User         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  amountInr   Int
+  tokens      Int?
+  status      PayoutStatus @default(pending)
+  /// Where the creator wants the money sent. Set by the creator on request.
+  method      String       @default("bank_transfer")
+  /// Account / UPI / PayPal identifier supplied alongside `method`.
+  destination String?
+  reference   String?
+  period      String
+  notes       String?
+  /// Set when the creator raises the request; tokens move to escrow at that point.
+  requestedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   @@index([creatorId, status])
   @@map("payouts")
@@ -996,24 +1003,24 @@ model ScheduledStream {
 }
 
 model ScheduledCall {
-  id                String           @id @default(uuid())
+  id                String     @id @default(uuid())
   creatorId         String
-  creator           User             @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  mode              CallMode         @default(one_to_one)
-  kind              CallKind         @default(video)
+  creator           User       @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  mode              CallMode   @default(one_to_one)
+  kind              CallKind   @default(video)
   title             String
-  pricePerMinTokens Int              @default(0)
-  entryTokens       Int              @default(0)
-  durationMin       Int              @default(15)
-  maxSeats          Int              @default(1)
+  pricePerMinTokens Int        @default(0)
+  entryTokens       Int        @default(0)
+  durationMin       Int        @default(15)
+  maxSeats          Int        @default(1)
   scheduledAt       DateTime
-  status            CallStatus       @default(scheduled)
+  status            CallStatus @default(scheduled)
   sessionId         String?
   roomId            String?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
-  bookings          CallBooking[]
+  bookings CallBooking[]
 
   @@index([creatorId, status])
   @@index([status, scheduledAt])

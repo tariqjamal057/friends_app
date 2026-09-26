@@ -1,6 +1,8 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Gem } from 'lucide-react';
 import { AppShellBase, Avatar, Button } from '@friend-live/ui';
 import { useAuth } from '../auth/AuthContext';
+import { useWallet } from '../lib/useWallet';
 
 const navItems = [
   { to: '/', label: 'Discover' },
@@ -21,6 +23,9 @@ const tabItems = [
 export function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  // Only mount the balance listener for signed-in users — the wallet endpoint
+  // is JWT-guarded and would 401 (and sign the user out) on public pages.
+  const { balance } = useWallet({ enabled: Boolean(user) });
 
   const handleLogout = async () => {
     await logout();
@@ -35,6 +40,15 @@ export function AppShell() {
       actions={
         user ? (
           <>
+            <Link
+              to="/wallet"
+              className="fl-app-shell__balance"
+              aria-label={`Wallet balance: ${balance.toLocaleString()} tokens`}
+            >
+              <Gem style={{ width: 14, height: 14 }} aria-hidden="true" />
+              <span className="fl-num">{balance.toLocaleString()}</span>
+              <span className="fl-app-shell__balance-unit">tokens</span>
+            </Link>
             <Link to="/profile" aria-label="My profile">
               <Avatar src={user.avatarUrl} alt={user.email ?? 'user'} size={32} />
             </Link>

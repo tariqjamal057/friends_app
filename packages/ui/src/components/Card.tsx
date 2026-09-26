@@ -13,8 +13,16 @@ export function Card({ className, children, ...rest }: CardProps) {
   );
 }
 
-export function CardBody({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('fl-card__body', className)}>{children}</div>;
+export function CardBody({
+  className,
+  children,
+  ...rest
+}: HTMLAttributes<HTMLDivElement> & { children: ReactNode }) {
+  return (
+    <div className={cn('fl-card__body', className)} {...rest}>
+      {children}
+    </div>
+  );
 }
 
 export function CardTitle({ className, children }: { className?: string; children: ReactNode }) {

@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { cn } from '../cn';
 
-export type BadgeVariant = 'live' | 'verified' | 'neutral' | 'token' | 'danger';
+export type BadgeVariant =
+  | 'live'
+  | 'verified'
+  | 'neutral'
+  | 'token'
+  | 'danger'
+  | 'success'
+  | 'warning'
+  | 'info';
 
 export interface BadgeProps {
   variant?: BadgeVariant;

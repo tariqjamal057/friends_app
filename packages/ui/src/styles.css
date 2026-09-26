@@ -69,6 +69,26 @@
   --fl-media-bg: #000000;
   --fl-media-text: #ffffff;
 
+  /* Brand texture surfaces never flip either. The dark theme inverts the brand
+     ramp, so a gradient built from --fl-brand-* would render lighter in dark
+     mode than in light and white text on it would fail contrast. These hold a
+     fixed plum in both themes, matching .fl-creator-hero__banner, so a hero
+     keeps one identity and one contrast ratio wherever the theme sits. */
+  --fl-hero-surface-a: #3e183e;
+  --fl-hero-surface-b: #882e80;
+  --fl-hero-surface-c: #d66bc7;
+  --fl-hero-glow-a: rgba(218, 112, 214, 0.4);
+  --fl-hero-glow-b: rgba(91, 32, 86, 0.6);
+  --fl-hero-text: #ffffff;
+  --fl-hero-text-dim: rgba(255, 255, 255, 0.68);
+  --fl-hero-line: rgba(255, 255, 255, 0.18);
+
+  /* Status washes for pills and row tints. Follow the --fl-brand-wash pattern:
+     a translucent brand tint over whatever surface is behind it. */
+  --fl-success-wash: rgba(28, 161, 85, 0.12);
+  --fl-warning-wash: rgba(217, 126, 6, 0.14);
+  --fl-danger-wash: rgba(229, 72, 77, 0.12);
+
   /* Spacing */
   --fl-space-1: 4px;
   --fl-space-2: 8px;
@@ -173,6 +193,12 @@
 
   --fl-token-bg: var(--fl-accent-500);
   --fl-token-ink: #1c1524;
+
+  /* The brand texture stays put across themes (see :root) — only the status
+     washes need a dark-mode lift to stay legible on a dark surface. */
+  --fl-success-wash: rgba(63, 215, 127, 0.16);
+  --fl-warning-wash: rgba(255, 180, 84, 0.16);
+  --fl-danger-wash: rgba(242, 85, 90, 0.18);
 
   --fl-shadow-sm: 0 1px 2px rgba(5, 3, 8, 0.45), 0 1px 3px rgba(5, 3, 8, 0.4);
   --fl-shadow-md: 0 2px 4px rgba(5, 3, 8, 0.4), 0 8px 24px rgba(5, 3, 8, 0.5);
@@ -1060,6 +1086,23 @@ video {
 .fl-badge--danger {
   background: var(--fl-danger-500);
   color: var(--fl-neutral-0);
+}
+
+/* Status pills — a settled or in-flight state, not a call to action.
+   Washed backgrounds keep them quieter than the solid variants above. */
+.fl-badge--success {
+  background: var(--fl-success-wash);
+  color: var(--fl-success-600);
+}
+
+.fl-badge--warning {
+  background: var(--fl-warning-wash);
+  color: var(--fl-warning-600);
+}
+
+.fl-badge--info {
+  background: var(--fl-brand-wash);
+  color: var(--fl-brand-text);
 }
 
 /* ---------- Avatar ---------- */
@@ -3618,4 +3661,542 @@ video {
   max-height: calc(100vh - 120px);
   border-radius: var(--fl-radius-md);
   background: var(--fl-media-bg);
+}
+
+/* ==========================================================================
+   Wallet (WAL-01 … WAL-06)
+   The wallet is the one page that needs a two-column working area: a wide
+   main column for the flow and a narrow rail for reassurance. fl-page--wide
+   is deliberately wider than --xl (900px) because the 2fr/1fr split collapses
+   unreadably below ~1000px.
+   ========================================================================== */
+
+.fl-page--wide {
+  max-width: 1080px;
+}
+
+.fl-wallet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--fl-space-5);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .fl-wallet-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fl-wallet-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-5);
+  min-width: 0;
+}
+
+/* ---------- Balance hero ---------- */
+
+/* Fixed plum texture in both themes — see the --fl-hero-* tokens. The balance
+   is white rather than the amber money voice because amber is unreadable on a
+   surface that does not flip with the theme. */
+.fl-wallet-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--fl-radius-lg);
+  padding: var(--fl-space-6);
+  color: var(--fl-hero-text);
+  background: radial-gradient(circle at 10% 0%, var(--fl-hero-glow-a), transparent 42%),
+    radial-gradient(circle at 88% 8%, var(--fl-hero-glow-b), transparent 44%),
+    linear-gradient(135deg, var(--fl-hero-surface-a), var(--fl-hero-surface-b) 55%, var(--fl-hero-surface-c));
+  box-shadow: var(--fl-shadow-md);
+}
+
+.fl-wallet-hero__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--fl-space-4);
+}
+
+.fl-wallet-hero__eyebrow {
+  color: var(--fl-hero-text-dim);
+  margin: 0;
+}
+
+.fl-wallet-hero__balance {
+  display: flex;
+  align-items: baseline;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-2);
+}
+
+.fl-wallet-hero__figure {
+  font-family: var(--fl-font-display);
+  font-size: var(--fl-font-d2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--fl-hero-text);
+}
+
+.fl-wallet-hero__unit {
+  font-family: var(--fl-font-family);
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+  color: var(--fl-hero-text-dim);
+}
+
+.fl-wallet-hero__note {
+  margin: var(--fl-space-1) 0 0;
+  font-size: var(--fl-font-xs);
+  color: var(--fl-hero-text-dim);
+}
+
+.fl-wallet-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+}
+
+/* The hero is a fixed dark surface, so its buttons invert: a solid white fill
+   for the primary action, a hairline outline for the secondary. */
+.fl-wallet-hero .fl-button--primary {
+  background: var(--fl-hero-text);
+  color: var(--fl-hero-surface-a);
+  box-shadow: none;
+}
+
+.fl-wallet-hero .fl-button--primary:not(:disabled):hover {
+  background: var(--fl-brand-50);
+  box-shadow: none;
+}
+
+.fl-wallet-hero .fl-button--secondary {
+  background: transparent;
+  color: var(--fl-hero-text);
+  border-color: var(--fl-hero-line);
+}
+
+.fl-wallet-hero .fl-button--secondary:not(:disabled):hover {
+  background: var(--fl-hero-line);
+  border-color: var(--fl-hero-line);
+}
+
+.fl-wallet-hero__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--fl-space-3);
+  margin-top: var(--fl-space-5);
+  padding-top: var(--fl-space-4);
+  border-top: 1px solid var(--fl-hero-line);
+}
+
+.fl-wallet-hero__stat {
+  min-width: 0;
+}
+
+.fl-wallet-hero__stat-label {
+  display: block;
+  font-family: var(--fl-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--fl-hero-text-dim);
+}
+
+.fl-wallet-hero__stat-value {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fl-font-lg);
+  font-weight: 700;
+  color: var(--fl-hero-text);
+}
+
+@media (max-width: 640px) {
+  .fl-wallet-hero {
+    padding: var(--fl-space-5);
+  }
+
+  .fl-wallet-hero__stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fl-space-4);
+  }
+}
+
+/* ---------- Numbered step card ---------- */
+
+.fl-step-card {
+  background: var(--fl-surface);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-lg);
+  box-shadow: var(--fl-shadow-sm);
+  padding: var(--fl-space-5);
+}
+
+.fl-step-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+}
+
+.fl-step-card__index {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--fl-radius-full);
+  background: var(--fl-brand-600);
+  color: var(--fl-neutral-0);
+  font-family: var(--fl-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.fl-step-card__title {
+  margin: 0;
+  font-family: var(--fl-font-display);
+  font-size: var(--fl-font-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.fl-step-card__hint {
+  margin: var(--fl-space-1) 0 0;
+  padding-left: calc(26px + var(--fl-space-3));
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+}
+
+.fl-step-card__body {
+  margin-top: var(--fl-space-4);
+}
+
+/* Vertical connector for the numbered "how it works" rail. */
+.fl-step-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-4);
+}
+
+.fl-step-rail__item {
+  display: flex;
+  gap: var(--fl-space-3);
+}
+
+.fl-step-rail__marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+}
+
+.fl-step-rail__line {
+  flex: 1;
+  width: 2px;
+  margin-top: 4px;
+  border-radius: var(--fl-radius-full);
+  background: linear-gradient(180deg, var(--fl-brand-500), var(--fl-brand-300));
+}
+
+.fl-step-rail__title {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+}
+
+.fl-step-rail__desc {
+  margin: 2px 0 0;
+  font-size: var(--fl-font-xs);
+  line-height: 1.5;
+  color: var(--fl-text-muted);
+}
+
+/* ---------- Payment method tile ---------- */
+
+.fl-method-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--fl-space-3);
+}
+
+.fl-method-card {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  padding: var(--fl-space-4);
+  background: var(--fl-surface);
+  border: 2px solid var(--fl-border);
+  border-radius: var(--fl-radius-md);
+  transition: border-color var(--fl-motion-fast), background var(--fl-motion-fast);
+}
+
+.fl-method-card:hover:not(:disabled) {
+  border-color: var(--fl-brand-300);
+}
+
+.fl-method-card--selected {
+  border-color: var(--fl-brand-600);
+  background: var(--fl-brand-wash);
+}
+
+.fl-method-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.fl-method-card__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fl-radius-sm);
+  background: var(--fl-neutral-100);
+  color: var(--fl-brand-text);
+}
+
+.fl-method-card__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.fl-method-card__label {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+}
+
+.fl-method-card__desc {
+  margin: 2px 0 0;
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+}
+
+.fl-method-card__check {
+  margin-left: auto;
+  flex: none;
+  color: var(--fl-brand-600);
+}
+
+.fl-method-card__check svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------- Reassurance / info card ---------- */
+
+.fl-info-card {
+  display: flex;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-4);
+  border: 1px solid var(--fl-brand-200);
+  border-radius: var(--fl-radius-lg);
+  background: linear-gradient(140deg, var(--fl-brand-wash), transparent 70%), var(--fl-surface);
+}
+
+.fl-info-card__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-surface);
+  color: var(--fl-brand-text);
+  box-shadow: var(--fl-shadow-sm);
+}
+
+.fl-info-card__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fl-info-card__title {
+  margin: 0;
+  font-family: var(--fl-font-display);
+  font-size: var(--fl-font-md);
+  font-weight: 700;
+}
+
+.fl-info-card__body {
+  margin: var(--fl-space-1) 0 0;
+  font-size: var(--fl-font-xs);
+  line-height: 1.6;
+  color: var(--fl-neutral-600);
+}
+
+.fl-info-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: var(--fl-space-3);
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: var(--fl-font-xs);
+  font-weight: 700;
+  color: var(--fl-brand-text);
+  cursor: pointer;
+}
+
+.fl-info-card__link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Order summary ---------- */
+
+.fl-order-summary {
+  padding: var(--fl-space-4);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-neutral-50);
+  border: 1px solid var(--fl-border);
+}
+
+.fl-order-summary__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-1) 0;
+  font-size: var(--fl-font-sm);
+}
+
+.fl-order-summary__row--total {
+  margin-top: var(--fl-space-2);
+  padding-top: var(--fl-space-3);
+  border-top: 1px solid var(--fl-border);
+  font-size: var(--fl-font-md);
+  font-weight: 700;
+}
+
+.fl-order-summary__label {
+  color: var(--fl-text-muted);
+}
+
+.fl-order-summary__value {
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.fl-order-summary__value--total {
+  font-weight: 700;
+  color: var(--fl-brand-text);
+}
+
+.fl-secure-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-3);
+  font-size: 11px;
+  color: var(--fl-text-muted);
+  text-align: center;
+}
+
+.fl-secure-note svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--fl-success-500);
+}
+
+/* ---------- Payout rows ---------- */
+
+.fl-payout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3) 0;
+  border-bottom: 1px solid var(--fl-border);
+}
+
+.fl-payout-row:last-child {
+  border-bottom: none;
+}
+
+.fl-payout-row__title {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+}
+
+.fl-payout-row__meta {
+  margin: 2px 0 0;
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+}
+
+.fl-payout-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+.fl-payout-row__amount {
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fl-font-sm);
+  font-weight: 700;
+}
+
+.fl-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2);
+}
+
+/* ---------- Header token pill (wallet balance) ---------- */
+
+.fl-app-shell__balance {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  padding: var(--fl-space-2) var(--fl-space-3);
+  border: 1px solid var(--fl-brand-200);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-brand-wash);
+  color: var(--fl-brand-text);
+  font-size: var(--fl-font-xs);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color var(--fl-motion-fast), transform var(--fl-motion-fast);
+}
+
+.fl-app-shell__balance:hover {
+  border-color: var(--fl-brand-400);
+  transform: translateY(-1px);
+}
+
+.fl-app-shell__balance svg {
+  flex: none;
+}
+
+.fl-app-shell__balance-unit {
+  font-family: var(--fl-font-family);
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+@media (max-width: 640px) {
+  .fl-app-shell__balance-unit {
+    display: none;
+  }
 }

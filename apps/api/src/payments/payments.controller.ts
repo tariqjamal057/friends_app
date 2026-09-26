@@ -32,6 +32,12 @@ export class PaymentsController {
     return this.payments.packages();
   }
 
+  /** Drives the payment-method step, so the client never guesses the mode. */
+  @Get('payments/config')
+  config() {
+    return this.payments.config();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('orders')
   createOrder(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {

@@ -1,9 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
+import type { CreatorEarnings, LedgerReason } from '@friend-live/contracts';
 import { PrismaService } from '../prisma/prisma.module';
 import { PresenceService } from '../presence/presence.module';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
+
+/** Reasons that pay a creator, mirroring `CREATOR_REVENUE` in the ledger. */
+const CREATOR_EARNINGS_REASONS: LedgerReason[] = [
+  'gift',
+  'private_session',
+  'membership',
+  'group_room',
+];
 
 export interface TipAmountOption {
   amountTokens: number;
@@ -195,6 +204,8 @@ export class StudioService {
       handle: profile.handle,
       displayName: profile.displayName,
       bio: profile.bio,
+      avatarUrl: profile.avatarUrl,
+      bannerUrl: profile.bannerUrl,
       categories: profile.categories,
       subcategories: profile.subcategories,
       languages: profile.languages,
@@ -389,15 +400,29 @@ export class StudioService {
     }));
   }
 
-  async earnings(userId: string) {
+  async earnings(userId: string): Promise<CreatorEarnings> {
     // Authoritative split straight off the earnings rollups — the ledger's
     // mirrored credit entries are the single source of truth for what a
-    // creator earned, so no ad-hoc aggregates are needed.
-    const rows = await this.prisma.earningsDaily.groupBy({
-      by: ['reason'],
-      where: { creatorId: userId },
-      _sum: { tokens: true },
-    });
+    // creator earned, so no ad-hoc aggregates are needed. Same shape the
+    // wallet's earnings panel reads from GET /wallet/earnings.
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [rows, monthRows] = await Promise.all([
+      this.prisma.earningsDaily.groupBy({
+        by: ['reason'],
+        where: { creatorId: userId, reason: { in: CREATOR_EARNINGS_REASONS } },
+        _sum: { tokens: true },
+      }),
+      this.prisma.earningsDaily.groupBy({
+        by: ['reason'],
+        where: {
+          creatorId: userId,
+          reason: { in: CREATOR_EARNINGS_REASONS },
+          day: { gte: monthStart },
+        },
+        _sum: { tokens: true },
+      }),
+    ]);
     const byReason = new Map(rows.map((r) => [r.reason, r._sum.tokens ?? 0]));
     return {
       gifts: byReason.get('gift') ?? 0,
@@ -405,6 +430,7 @@ export class StudioService {
       memberships: byReason.get('membership') ?? 0,
       groupRooms: byReason.get('group_room') ?? 0,
       total: rows.reduce((sum, r) => sum + (r._sum.tokens ?? 0), 0),
+      monthTotal: monthRows.reduce((sum, r) => sum + (r._sum.tokens ?? 0), 0),
     };
   }
 

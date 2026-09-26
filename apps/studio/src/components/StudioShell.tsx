@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Radio, RotateCcw } from 'lucide-react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Bell, LogOut, Radio, RotateCcw, UserRound } from 'lucide-react';
 import { ThemeToggle, useToast } from '@friend-live/ui';
 import { useAuth } from '../auth/AuthContext';
 import { useSocket } from '../lib/useSocket';
@@ -11,6 +11,7 @@ import { studioApi } from '../api/resources';
 export function StudioShell() {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const socket = useSocket();
   const { toast } = useToast();
   const { goLive, starting } = useGoLive();
@@ -56,10 +57,15 @@ export function StudioShell() {
   return (
     <div className="studio-shell">
       <header className="studio-topbar">
-        <div className="studio-topbar__brand">
+        <button
+          type="button"
+          className="studio-topbar__brand"
+          onClick={() => navigate('/')}
+          aria-label="Open creator studio"
+        >
           <span className="studio-brand-mark" aria-hidden="true">f</span>
           <span>creator studio</span>
-        </div>
+        </button>
         <div className="studio-topbar__actions">
           <span className="studio-status"><i /> Studio online</span>
           <button
@@ -83,8 +89,17 @@ export function StudioShell() {
             {liveRoom ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" /> : <Radio size={14} strokeWidth={2} aria-hidden="true" />}
             <span>{starting ? 'Going live…' : liveRoom ? 'Return to room' : 'Go live'}</span>
           </button>
-          <ThemeToggle includeSystem={false} />
-          <button type="button" className="studio-icon-button" aria-label="Notifications" onClick={() => navigate('/')}>
+          <ThemeToggle includeSystem={false} className="studio-theme-toggle" />
+          <button
+            type="button"
+            className={`studio-profile-button${location.pathname === '/settings/profile' ? ' is-active' : ''}`}
+            onClick={() => navigate('/settings/profile')}
+            aria-current={location.pathname === '/settings/profile' ? 'page' : undefined}
+          >
+            <UserRound size={15} strokeWidth={1.8} aria-hidden="true" />
+            <span>Profile</span>
+          </button>
+          <button type="button" className="studio-icon-button studio-secondary-action" aria-label="Notifications" onClick={() => navigate('/')}>
             <Bell size={14} strokeWidth={1.8} />
           </button>
           <button type="button" className="studio-icon-button" aria-label="Log out" onClick={() => void handleLogout()}>

@@ -52,7 +52,7 @@ export function PaidRoomPreviewPage() {
         {insufficient ? (
           <p className="fl-error" role="alert">
             Insufficient balance —{' '}
-            <a href="/wallet/buy" style={{ color: 'var(--fl-brand-600)' }}>
+            <a href="/wallet?tab=add-funds" style={{ color: 'var(--fl-brand-600)' }}>
               buy tokens
             </a>
             .

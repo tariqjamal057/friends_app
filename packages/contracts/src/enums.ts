@@ -209,12 +209,24 @@ export const TicketSenderType = {
 export type TicketSenderType = (typeof TicketSenderType)[keyof typeof TicketSenderType];
 
 export const PayoutStatus = {
+  /** Raised by the creator from the wallet; tokens are already in escrow. */
+  requested: 'requested',
   pending: 'pending',
   processing: 'processing',
   paid: 'paid',
   failed: 'failed',
 } as const;
 export type PayoutStatus = (typeof PayoutStatus)[keyof typeof PayoutStatus];
+
+/** Statuses that still hold escrowed tokens and block a new request. */
+export const OPEN_PAYOUT_STATUSES: readonly PayoutStatus[] = ['requested', 'pending', 'processing'];
+
+export const PayoutMethod = {
+  bank_transfer: 'bank_transfer',
+  upi: 'upi',
+  paypal: 'paypal',
+} as const;
+export type PayoutMethod = (typeof PayoutMethod)[keyof typeof PayoutMethod];
 
 export const ScheduledStreamStatus = {
   scheduled: 'scheduled',

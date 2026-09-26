@@ -508,9 +508,12 @@ export class AdminService {
       amountInr: p.amountInr,
       tokens: p.tokens,
       status: p.status as PayoutStatus,
+      method: p.method as AdminPayoutRow['method'],
+      destination: p.destination,
       reference: p.reference,
       period: p.period,
       notes: p.notes,
+      requestedAt: p.requestedAt?.toISOString() ?? null,
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     }));
@@ -535,44 +538,85 @@ export class AdminService {
     return payout;
   }
 
-  async updatePayout(actorId: string, id: string, input: { status: PayoutStatus; reference?: string; notes?: string }, ip?: string) {
+  async updatePayout(
+    actorId: string,
+    id: string,
+    input: { status: PayoutStatus; amountInr?: number; reference?: string; notes?: string },
+    ip?: string,
+  ) {
     const existing = await this.prisma.payout.findUnique({ where: { id } });
     if (!existing) {
       throw new AppError({ status: HttpStatus.NOT_FOUND, code: ErrorCode.PAYOUT_NOT_FOUND, detail: 'Payout not found.' });
     }
     const updated = await this.prisma.payout.update({
       where: { id },
-      data: { status: input.status, reference: input.reference, notes: input.notes },
+      data: {
+        status: input.status,
+        // Creator-raised requests carry amountInr 0 until an admin prices the
+        // actual transfer; admin-created rows already have a figure.
+        ...(input.amountInr != null ? { amountInr: input.amountInr } : {}),
+        reference: input.reference,
+        notes: input.notes,
+      },
     });
     await this.audit.log({ actorId, action: 'admin.update_payout', entityType: 'payout', entityId: id, meta: input, ip });
-    if (input.status !== existing.status && input.status === 'paid' && existing.tokens && existing.tokens > 0) {
-      // Settled payouts deduct the earned tokens from the creator's ledger
-      // (idempotent via the payout ref) so the trail stays closed:
-      // spend → earn → payout, every hop on the ledger.
-      await this.ledger
-        .debit(existing.creatorId, existing.tokens, {
-          reason: 'payout',
-          refType: 'payout',
-          refId: id,
-          idempotencyKey: `payout:${id}`,
-        })
-        .catch((e) =>
-          this.audit.log({
-            action: 'admin.payout_debit_failed',
-            entityType: 'payout',
-            entityId: id,
-            meta: { tokens: existing.tokens, error: (e as Error).message },
-          }),
-        );
+
+    const changed = input.status !== existing.status;
+    const tokens = existing.tokens ?? 0;
+    // A creator-raised request already moved its tokens into escrow when it was
+    // created, so settling it must not debit again — only a failure returns
+    // them. Rows created directly by an admin never went to escrow, so those
+    // still debit on settlement.
+    const escrowed = existing.requestedAt != null;
+
+    if (changed && tokens > 0) {
+      if (input.status === 'paid' && !escrowed) {
+        // spend → earn → payout, every hop on the ledger.
+        await this.settleEscrow(existing.creatorId, id, tokens, 'debit', `payout:${id}`);
+      } else if (input.status === 'failed' && escrowed) {
+        await this.settleEscrow(existing.creatorId, id, tokens, 'credit', `payout-refund:${id}`);
+      }
     }
-    if (input.status !== existing.status) {
+
+    if (changed) {
       await this.notifications.notify(existing.creatorId, {
         type: 'transaction',
         title: `Payout ${input.status}`,
-        body: `₹${existing.amountInr} payout for ${existing.period} is now ${input.status}.${input.reference ? ` Ref: ${input.reference}` : ''}`,
+        body: `₹${updated.amountInr} payout for ${existing.period} is now ${input.status}.${input.reference ? ` Ref: ${input.reference}` : ''}`,
       });
     }
     return updated;
+  }
+
+  /**
+   * Moves escrowed payout tokens back onto or off of the creator's ledger.
+   * Failures are audited rather than thrown: the payout row is already in its
+   * new state, and a retry through the admin queue is the intended recovery.
+   */
+  private async settleEscrow(
+    creatorId: string,
+    payoutId: string,
+    tokens: number,
+    direction: 'debit' | 'credit',
+    idempotencyKey: string,
+  ) {
+    const opts = {
+      reason: 'payout' as const,
+      refType: 'payout',
+      refId: payoutId,
+      idempotencyKey,
+    };
+    try {
+      if (direction === 'debit') await this.ledger.debit(creatorId, tokens, opts);
+      else await this.ledger.credit(creatorId, tokens, { ...opts, reason: 'refund' });
+    } catch (e) {
+      await this.audit.log({
+        action: `admin.payout_${direction}_failed`,
+        entityType: 'payout',
+        entityId: payoutId,
+        meta: { creatorId, tokens, error: (e as Error).message },
+      });
+    }
   }
 
   // --- Packages & categories ---

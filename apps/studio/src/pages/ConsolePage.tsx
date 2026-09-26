@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Camera, IndianRupee, Radio, Users, Wifi } from 'lucide-react';
 import { VideoSurface } from '@friend-live/ui';
 import { useGoLive } from '../lib/useGoLive';
@@ -54,7 +54,11 @@ export function ConsolePage() {
   }, []);
 
   const liveRoom = overview?.liveRoom ?? null;
-  const setTab = (next: ConsoleTab) => setSearchParams(next === 'details' ? {} : { tab: next }, { replace: true });
+  const setTab = (next: ConsoleTab) => setSearchParams({ tab: next }, { replace: true });
+
+  if (searchParams.get('tab') === 'details') {
+    return <Navigate to="/settings/profile" replace />;
+  }
 
   return (
     <div className="studio-page studio-console">

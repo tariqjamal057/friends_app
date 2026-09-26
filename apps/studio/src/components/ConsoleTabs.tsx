@@ -1,6 +1,4 @@
-import { CalendarClock, Images, SlidersHorizontal, UserRound, Wallet, type LucideIcon } from 'lucide-react';
-import { ProfileSettingsPage } from '../pages/ProfileSettingsPage';
-import { OnboardingPage } from '../pages/OnboardingPage';
+import { CalendarClock, Images, SlidersHorizontal, Wallet, type LucideIcon } from 'lucide-react';
 import { RatesPage } from '../pages/RatesPage';
 import { MediaPage } from '../pages/MediaPage';
 import { MembershipsPage } from '../pages/MembershipsPage';
@@ -11,20 +9,25 @@ import { EarningsPage } from '../pages/EarningsPage';
 import { SessionsPage } from '../pages/SessionsPage';
 
 const TABS: { id: ConsoleTab; label: string; icon: LucideIcon }[] = [
-  { id: 'details', label: 'My details', icon: UserRound },
   { id: 'controls', label: 'Show controls', icon: SlidersHorizontal },
   { id: 'content', label: 'My content', icon: Images },
   { id: 'feed', label: 'Feed', icon: CalendarClock },
   { id: 'money', label: 'Money', icon: Wallet },
 ];
 
-export type ConsoleTab = 'details' | 'controls' | 'content' | 'feed' | 'money';
+export type ConsoleTab = 'controls' | 'content' | 'feed' | 'money';
 
 export function normalizeTab(value: string | null): ConsoleTab {
-  return TABS.some((tab) => tab.id === value) ? (value as ConsoleTab) : 'details';
+  return TABS.some((tab) => tab.id === value) ? (value as ConsoleTab) : 'controls';
 }
 
-export function ConsoleTabs({ value, onChange }: { value: ConsoleTab; onChange: (tab: ConsoleTab) => void }) {
+export function ConsoleTabs({
+  value,
+  onChange,
+}: {
+  value: ConsoleTab;
+  onChange: (tab: ConsoleTab) => void;
+}) {
   return (
     <div className="studio-tabs studio-console-tabs" role="tablist" aria-label="Studio sections">
       {TABS.map((tab) => (
@@ -47,12 +50,6 @@ export function ConsoleTabs({ value, onChange }: { value: ConsoleTab; onChange: 
 export function ConsolePanels({ tab }: { tab: ConsoleTab }) {
   return (
     <div className="studio-console__panel" role="tabpanel">
-      {tab === 'details' ? (
-        <div className="studio-console__grid studio-console__grid--details">
-          <ProfileSettingsPage />
-          <OnboardingPage />
-        </div>
-      ) : null}
       {tab === 'content' ? (
         <div className="studio-console__grid">
           <MediaPage />

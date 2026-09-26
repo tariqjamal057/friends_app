@@ -169,7 +169,7 @@ export const adminApi = {
   // Finance
   transactions: (cursor?: string) => api.get<Page<AdminTransactionRow>>('/admin/transactions', cursor ? { cursor } : undefined),
   payouts: () => api.get<AdminPayoutRow[]>('/admin/payouts'),
-  createPayout: (input: { creatorId: string; amountInr: number; period: string; notes?: string }) =>
+  createPayout: (input: { creatorId: string; amountInr: number; tokens?: number; period: string; notes?: string }) =>
     api.post<AdminPayoutRow>('/admin/payouts', input),
   updatePayout: (id: string, input: { status: PayoutStatus; reference?: string; notes?: string }) =>
     api.patch<AdminPayoutRow>(`/admin/payouts/${id}`, input),

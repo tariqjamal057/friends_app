@@ -11,8 +11,15 @@ import type {
   TokenPackage,
   PaymentOrder,
   PaymentResult,
+  PaymentConfig,
   WalletOverview,
-  TokenLedgerEntry,
+  WalletSummary,
+  WalletTransactionRow,
+  CreatorEarnings,
+  PayoutRequest,
+  PayoutRequestInput,
+  LedgerReason,
+  TransactionFilter,
   GiftCatalogItem,
   PrivateSession,
   Membership,
@@ -157,12 +164,25 @@ export const streamsApi = {
 
 export const walletApi = {
   overview: () => api.get<WalletOverview>('/wallet'),
-  transactions: (cursor?: string) => api.get<Page<TokenLedgerEntry>>('/wallet/transactions', { cursor }),
-  transaction: (id: string) => api.get<TokenLedgerEntry>(`/wallet/transactions/${id}`),
+  summary: () => api.get<WalletSummary>('/wallet/summary'),
+  earnings: () => api.get<CreatorEarnings>('/wallet/earnings'),
+  transactions: (query: {
+    cursor?: string;
+    limit?: number;
+    status?: TransactionFilter;
+    reason?: LedgerReason;
+    from?: string;
+    to?: string;
+  } = {}) => api.get<Page<WalletTransactionRow>>('/wallet/transactions', query),
+  transaction: (id: string) => api.get<WalletTransactionRow>(`/wallet/transactions/${id}`),
+  payouts: (cursor?: string) =>
+    api.get<Page<PayoutRequest>>('/wallet/payouts', cursor ? { cursor } : undefined),
+  requestPayout: (input: PayoutRequestInput) => api.post<PayoutRequest>('/wallet/payouts', input),
 };
 
 export const paymentsApi = {
   packages: () => api.get<TokenPackage[]>('/wallet/packages'),
+  config: () => api.get<PaymentConfig>('/wallet/payments/config'),
   createOrder: (packageId: string) => api.post<PaymentOrder>('/wallet/orders', { packageId }),
   confirmOrder: (id: string, input: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature?: string }) =>
     api.post<PaymentResult>(`/wallet/orders/${id}/confirm`, input),

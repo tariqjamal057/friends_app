@@ -69,11 +69,14 @@ export const SCREENS: Record<string, ScreenDef> = {
   'PRO-06': { id: 'PRO-06', title: 'Devices / Sessions', route: '/profile/devices', app: 'web', phase: 3 },
 
   // --- Wallet (Phase 2) ---
+  // WAL-01/02/04/06 are tabs on the single wallet page; WAL-03 and WAL-05 stay
+  // dedicated routes because they bracket the payment itself.
   'WAL-01': { id: 'WAL-01', title: 'Wallet Overview', route: '/wallet', app: 'web', phase: 2 },
-  'WAL-02': { id: 'WAL-02', title: 'Buy Tokens', route: '/wallet/buy', app: 'web', phase: 2 },
+  'WAL-02': { id: 'WAL-02', title: 'Buy Tokens', route: '/wallet?tab=add-funds', app: 'web', phase: 2 },
   'WAL-03': { id: 'WAL-03', title: 'Purchase Confirmation', route: '/wallet/confirm', app: 'web', phase: 2 },
-  'WAL-04': { id: 'WAL-04', title: 'Wallet History', route: '/wallet/history', app: 'web', phase: 2 },
+  'WAL-04': { id: 'WAL-04', title: 'Wallet History', route: '/wallet?tab=history', app: 'web', phase: 2 },
   'WAL-05': { id: 'WAL-05', title: 'Purchase Result', route: '/wallet/result', app: 'web', phase: 2 },
+  'WAL-06': { id: 'WAL-06', title: 'Creator Earnings & Payouts', route: '/wallet?tab=payouts', app: 'web', phase: 2 },
 
   // --- Messaging (Phase 2) ---
   'MSG-01': { id: 'MSG-01', title: 'Inbox', route: '/messages', app: 'web', phase: 2 },
@@ -135,15 +138,29 @@ export function screensForPhase(phase: Phase): ScreenDef[] {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** Resolve a concrete path (with dynamic segments filled) to a screen ID. */
+/**
+ * Resolve a concrete path (with dynamic segments filled) to a screen ID.
+ *
+ * Matching is done on the pathname only — a screen's `?tab=` suffix is
+ * documentation, not part of its identity, so the four wallet tabs collapse to
+ * WAL-01 here. The tab is carried separately by the router. Queries are also
+ * stripped before the pattern becomes a RegExp, otherwise `?` would be read as
+ * a quantifier. Ties resolve to the screen whose route carries no query, which
+ * keeps the result deterministic.
+ */
 export function screenIdForRoute(app: AppId, pathname: string): string | undefined {
   const clean = pathname.split('?')[0]!.replace(/\/+$/, '') || '/';
   const matches = Object.values(ALL_SCREENS)
     .filter((s) => s.app === app)
     .filter((s) => {
-      const pattern = s.route.replace(/\[[^\]]+\]/g, '[^/]+');
+      const pattern = s.route
+        .split('?')[0]!
+        .replace(/\[[^\]]+\]/g, '[^/]+');
       return new RegExp(`^${pattern}$`).test(clean);
     })
-    .sort((a, b) => b.route.length - a.route.length);
+    .sort((a, b) => {
+      const tabbed = (s: ScreenDef) => (s.route.includes('?') ? 1 : 0);
+      return tabbed(a) - tabbed(b) || b.route.length - a.route.length;
+    });
   return matches[0]?.id;
 }

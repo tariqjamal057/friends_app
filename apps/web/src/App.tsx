@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SignUpPage } from './pages/auth/SignUpPage';
@@ -17,10 +17,8 @@ import { EditProfilePage } from './pages/EditProfilePage';
 import { PaidRoomPreviewPage } from './pages/live/PaidRoomPreviewPage';
 import { SessionPage } from './pages/session/SessionPage';
 import { SessionSummaryPage } from './pages/session/SessionSummaryPage';
-import { WalletOverviewPage } from './pages/wallet/WalletOverviewPage';
-import { BuyTokensPage } from './pages/wallet/BuyTokensPage';
+import { WalletPage } from './pages/wallet/WalletPage';
 import { ConfirmPurchasePage } from './pages/wallet/ConfirmPurchasePage';
-import { WalletHistoryPage } from './pages/wallet/WalletHistoryPage';
 import { WalletResultPage } from './pages/wallet/WalletResultPage';
 import { MessagesInboxPage } from './pages/messages/MessagesInboxPage';
 import { ConversationPage } from './pages/messages/ConversationPage';
@@ -61,10 +59,12 @@ export function App() {
           <Route path="/live/:roomId/preview" element={<PaidRoomPreviewPage />} />
           <Route path="/session/:kind/:id" element={<SessionPage />} />
           <Route path="/session/:id/summary" element={<SessionSummaryPage />} />
-          <Route path="/wallet" element={<WalletOverviewPage />} />
-          <Route path="/wallet/buy" element={<BuyTokensPage />} />
+          {/* The wallet is one tabbed page; the buy/history routes are kept as
+              redirects so existing links and bookmarks still land correctly. */}
+          <Route path="/wallet" element={<WalletPage />} />
+          <Route path="/wallet/buy" element={<Navigate to="/wallet?tab=add-funds" replace />} />
+          <Route path="/wallet/history" element={<Navigate to="/wallet?tab=history" replace />} />
           <Route path="/wallet/confirm" element={<ConfirmPurchasePage />} />
-          <Route path="/wallet/history" element={<WalletHistoryPage />} />
           <Route path="/wallet/result" element={<WalletResultPage />} />
           <Route path="/messages" element={<MessagesInboxPage />} />
           <Route path="/messages/:conversationId" element={<ConversationPage />} />

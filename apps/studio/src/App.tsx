@@ -7,6 +7,7 @@ import { ConsolePage } from './pages/ConsolePage';
 import { BroadcasterRoomPage } from './pages/BroadcasterRoomPage';
 import { SessionCallPage } from './pages/SessionCallPage';
 import { OnboardingPage } from './pages/OnboardingWizardPage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
 
 import { PendingApprovalPage } from './pages/PendingApprovalPage';
 
@@ -23,13 +24,13 @@ export function App() {
           <Route path="/" element={<ConsolePage />} />
           <Route path="/live/:roomId" element={<BroadcasterRoomPage />} />
           <Route path="/live/:roomId?/session/:sessionId" element={<SessionCallPage />} />
+          <Route path="/settings/profile" element={<ProfileSettingsPage />} />
 
           {/* Legacy deep links land on their console tab. */}
           <Route path="/go-live" element={<Navigate to="/" replace />} />
           <Route path="/streams" element={<Navigate to="/" replace />} />
           <Route path="/schedule" element={<Navigate to="/" replace />} />
           <Route path="/notifications" element={<Navigate to="/" replace />} />
-          <Route path="/settings/profile" element={<Navigate to="/?tab=details" replace />} />
           <Route path="/settings/rates" element={<Navigate to="/?tab=controls" replace />} />
           <Route path="/memberships" element={<Navigate to="/?tab=controls" replace />} />
           <Route path="/moderation" element={<Navigate to="/?tab=controls" replace />} />

@@ -608,7 +608,7 @@ export function LiveRoomPage() {
         onClose={() => setShowInsufficient(false)}
         onAddBalance={() => {
           setShowInsufficient(false);
-          navigate('/wallet/buy');
+          navigate('/wallet?tab=add-funds');
         }}
       />
 
@@ -737,7 +737,7 @@ export function LiveRoomPage() {
               />
             );
           })()}
-          <Button size="sm" variant="ghost" onClick={() => navigate('/wallet/buy')}>
+          <Button size="sm" variant="ghost" onClick={() => navigate('/wallet?tab=add-funds')}>
             Need more tokens?
           </Button>
         </div>

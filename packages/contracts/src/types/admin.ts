@@ -1,4 +1,5 @@
 import type {
+  PayoutMethod,
   PayoutStatus,
   UserRole,
   UserStatus,
@@ -82,9 +83,13 @@ export interface AdminPayoutRow {
   amountInr: number;
   tokens?: number | null;
   status: PayoutStatus;
+  method: PayoutMethod;
+  destination?: string | null;
   reference?: string | null;
   period: string;
   notes?: string | null;
+  /** Set when the creator raised the request; those tokens are already escrowed. */
+  requestedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

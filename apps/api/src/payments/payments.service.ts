@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.module';
 import { LedgerService } from '../wallet/ledger.service';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
+import type { PaymentConfig } from '@friend-live/contracts';
 
 export interface CreateOrderResult {
   id: string;
@@ -41,6 +42,34 @@ export class PaymentsService {
       where: { active: true },
       orderBy: { sortOrder: 'asc' },
     });
+  }
+
+  /**
+   * Which gateways the client may offer. The API is the single source of truth
+   * here — the web app never guesses the payment mode from its own environment,
+   * so a misconfigured deploy cannot present a dead checkout.
+   */
+  config(): PaymentConfig {
+    const mode: PaymentConfig['mode'] = this.enabled ? 'razorpay' : 'mock';
+    return {
+      enabled: this.enabled,
+      mode,
+      methods: [
+        this.enabled
+          ? {
+              id: 'razorpay',
+              label: 'Credit / Debit card or UPI',
+              description: 'Visa, Mastercard, RuPay, GPay, PhonePe',
+            }
+          : {
+              id: 'mock',
+              label: 'Test payment',
+              description: 'Payments are disabled — no real charge will be made',
+            },
+      ],
+      currency: 'INR',
+      minTopUpInr: 1,
+    };
   }
 
   async createOrder(userId: string, packageId: string): Promise<CreateOrderResult> {

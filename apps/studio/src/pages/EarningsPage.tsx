@@ -1,8 +1,9 @@
 import { ErrorState, PageHeader, Skeleton } from '@friend-live/ui';
-import { studioApi, type EarningsBreakdown } from '../api/resources';
+import { studioApi } from '../api/resources';
+import type { CreatorEarnings } from '@friend-live/contracts';
 import { useApi } from '../lib/useApi';
 
-const ROWS: { key: keyof Omit<EarningsBreakdown, 'total'>; label: string }[] = [
+const ROWS: { key: keyof Omit<CreatorEarnings, 'total' | 'monthTotal'>; label: string }[] = [
   { key: 'gifts', label: 'Gifts' },
   { key: 'sessions', label: 'Private sessions' },
   { key: 'memberships', label: 'Memberships' },

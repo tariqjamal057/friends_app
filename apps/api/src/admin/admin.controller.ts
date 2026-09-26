@@ -137,8 +137,14 @@ class CreatePayoutDto {
 }
 
 class UpdatePayoutDto {
-  @IsIn(['pending', 'processing', 'paid', 'failed'])
-  status!: 'pending' | 'processing' | 'paid' | 'failed';
+  @IsIn(['requested', 'pending', 'processing', 'paid', 'failed'])
+  status!: 'requested' | 'pending' | 'processing' | 'paid' | 'failed';
+
+  /** Set when settling a creator-raised request, which is priced at 0 until now. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  amountInr?: number;
 
   @IsOptional()
   @IsString()

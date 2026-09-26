@@ -804,9 +804,7 @@ export function BroadcasterRoomPage() {
       <div className="studio-live-controls">
         <ConsoleTabs
           value={tab}
-          onChange={(next: ConsoleTab) =>
-            setSearchParams(next === 'details' ? {} : { tab: next }, { replace: true })
-          }
+          onChange={(next: ConsoleTab) => setSearchParams({ tab: next }, { replace: true })}
         />
         <ConsolePanels tab={tab} />
       </div>

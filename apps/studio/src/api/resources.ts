@@ -1,5 +1,6 @@
 import type {
   ChatRequest,
+  CreatorEarnings,
   GiftCatalogItem,
   Message,
   MembershipPlan,
@@ -155,14 +156,6 @@ export interface SessionRequest {
   viewer: PublicUser;
 }
 
-export interface EarningsBreakdown {
-  gifts: number;
-  sessions: number;
-  memberships: number;
-  groupRooms: number;
-  total: number;
-}
-
 export const studioApi = {
   overview: () => api.get<StudioOverview>('/studio/overview'),
   setAvailability: (isAvailable: boolean) => api.put<{ isAvailable: boolean }>('/studio/availability', { isAvailable }),
@@ -195,7 +188,7 @@ export const studioApi = {
   acceptSession: (id: string) => api.post<PrivateSession>(`/sessions/${id}/accept`),
   declineSession: (id: string) => api.post<PrivateSession>(`/sessions/${id}/decline`),
   endSession: (id: string) => api.post<PrivateSession>(`/sessions/${id}/end`),
-  earnings: () => api.get<EarningsBreakdown>('/studio/earnings'),
+  earnings: () => api.get<CreatorEarnings>('/studio/earnings'),
   plans: () => api.get<MembershipPlan[]>('/studio/plans'),
   createPlan: (input: { name: string; priceTokens: number; period: 'monthly' | 'one_time'; benefits?: string[] }) =>
     api.post<MembershipPlan>('/studio/plans', input),
@@ -226,6 +219,8 @@ export const studioApi = {
       handle: string;
       displayName: string;
       bio?: string | null;
+      avatarUrl?: string | null;
+      bannerUrl?: string | null;
       categories: string[];
       subcategories: string[];
       languages: string[];
@@ -240,6 +235,8 @@ export const studioApi = {
   updateProfile: (input: {
     displayName?: string;
     bio?: string;
+    avatarUrl?: string;
+    bannerUrl?: string;
     categories?: string[];
     subcategories?: string[];
     languages?: string[];
