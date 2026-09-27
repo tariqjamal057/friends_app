@@ -26,7 +26,9 @@ import type {
   MembershipPlan,
   Notification,
   ConversationSummary,
+  GiftHistory,
   Message,
+  SharedMediaItem,
   SessionRates,
   ReportDto,
   CreateReportRequest,
@@ -45,7 +47,7 @@ import type {
   CreatorPhoto,
   CreatorAlbum,
 } from '@friend-live/contracts';
-import { api } from './client';
+import { api, tokenStore } from './client';
 
 export const contentApi = {
   videos: (creatorId: string) => api.get<CreatorVideo[]>(`/creators/${creatorId}/videos`),
@@ -211,15 +213,68 @@ export const membershipsApi = {
   creatorPlans: (creatorId: string) => api.get<MembershipPlan[]>(`/creators/${creatorId}/plans`),
 };
 
+export interface SendMessageOptions {
+  kind?: 'text' | 'emoji' | 'image';
+  /** Required for `kind: 'image'`: the file returned by `uploadsApi.upload`. */
+  attachment?: { url: string; mime?: string; width?: number; height?: number; size?: number };
+}
+
 export const conversationsApi = {
   list: () => api.get<ConversationSummary[]>('/conversations'),
   open: (creatorId: string) => api.post<{ id: string; type: string; roomId?: string | null }>('/conversations', { creatorId }),
   messages: (id: string, cursor?: string) => api.get<Page<Message>>(`/conversations/${id}/messages`, { cursor }),
-  send: (id: string, content: string) => api.post<Message>(`/conversations/${id}/messages`, { content }),
+  send: (id: string, content: string, options?: SendMessageOptions) =>
+    api.post<Message>(`/conversations/${id}/messages`, { content, ...options }),
   read: (id: string) => api.patch<{ ok: boolean }>(`/conversations/${id}/read`),
   block: (id: string) => api.post<{ ok: boolean }>(`/conversations/${id}/block`),
   archive: (id: string) => api.delete<{ ok: boolean }>(`/conversations/${id}`),
+  /** Images shared in this thread, newest first, for the context panel grid. */
+  media: (id: string) => api.get<{ items: SharedMediaItem[] }>(`/conversations/${id}/media`),
+  /** Gifts scoped to this conversation, plus the caller's running total. */
+  gifts: (id: string) => api.get<GiftHistory>(`/conversations/${id}/gifts`),
 };
+
+export interface UploadResult {
+  url: string;
+  mime: string;
+  size: number;
+}
+
+/**
+ * Multipart upload to the shared media pipeline. The endpoint enforces the
+ * image MIME allowlist and the 10 MB ceiling server-side, so the client only
+ * has to surface the failure message.
+ */
+export async function uploadImage(file: File): Promise<UploadResult> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${api.baseUrl}/uploads`, {
+    method: 'POST',
+    headers: tokenStore.getAccess() ? { Authorization: `Bearer ${tokenStore.getAccess()}` } : undefined,
+    body: form,
+  });
+  const payload = (await res.json().catch(() => null)) as {
+    data?: { url?: string; mime?: string; size?: number };
+    error?: { detail?: string };
+  } | null;
+  if (!res.ok || !payload?.data?.url) {
+    throw new Error(payload?.error?.detail ?? 'Upload failed');
+  }
+  return {
+    url: payload.data.url,
+    mime: payload.data.mime ?? file.type,
+    size: payload.data.size ?? file.size,
+  };
+}
+
+/**
+ * Resolves an API-served upload path (`/uploads/...`) to an absolute URL.
+ * Absolute URLs are returned untouched.
+ */
+export function resolveMediaUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${api.baseUrl.replace(/\/api\/v1$/, '')}${url}`;
+}
 
 export const notificationsApi = {
   list: () => api.get<Notification[]>('/notifications'),

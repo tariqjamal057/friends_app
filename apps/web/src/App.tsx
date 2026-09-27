@@ -20,8 +20,7 @@ import { SessionSummaryPage } from './pages/session/SessionSummaryPage';
 import { WalletPage } from './pages/wallet/WalletPage';
 import { ConfirmPurchasePage } from './pages/wallet/ConfirmPurchasePage';
 import { WalletResultPage } from './pages/wallet/WalletResultPage';
-import { MessagesInboxPage } from './pages/messages/MessagesInboxPage';
-import { ConversationPage } from './pages/messages/ConversationPage';
+import { MessagesPage } from './components/messages/MessagesPage';
 import { MembershipsListPage } from './pages/memberships/MembershipsListPage';
 import { MembershipDetailPage } from './pages/memberships/MembershipDetailPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -66,8 +65,10 @@ export function App() {
           <Route path="/wallet/history" element={<Navigate to="/wallet?tab=history" replace />} />
           <Route path="/wallet/confirm" element={<ConfirmPurchasePage />} />
           <Route path="/wallet/result" element={<WalletResultPage />} />
-          <Route path="/messages" element={<MessagesInboxPage />} />
-          <Route path="/messages/:conversationId" element={<ConversationPage />} />
+          {/* One page owns both routes: the list stays mounted and the
+              optional :conversationId selects which thread is open. */}
+          <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/messages/:conversationId" element={<MessagesPage />} />
           <Route path="/memberships" element={<MembershipsListPage />} />
           <Route path="/memberships/:id" element={<MembershipDetailPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />

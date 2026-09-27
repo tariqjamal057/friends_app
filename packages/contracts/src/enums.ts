@@ -65,6 +65,7 @@ export const MessageKind = {
   emoji: 'emoji',
   system: 'system',
   gift: 'gift',
+  image: 'image',
 } as const;
 export type MessageKind = (typeof MessageKind)[keyof typeof MessageKind];
 

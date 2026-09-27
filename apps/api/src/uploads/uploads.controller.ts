@@ -8,12 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { StorageService } from '../storage/storage.service';
+import { ALLOWED_IMAGE_MIME, MAX_IMAGE_FILE_SIZE } from './upload-limits';
 
 const ALLOWED_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
+  ...ALLOWED_IMAGE_MIME,
   'application/pdf',
 ]);
 
@@ -22,7 +20,7 @@ const ALLOWED_MIME = new Set([
 const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 const MAX_VIDEO_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE = MAX_IMAGE_FILE_SIZE;
 
 export function uploadsDir(): string {
   const dir = process.env.UPLOAD_DIR ?? join(process.cwd(), 'uploads');

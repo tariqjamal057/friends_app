@@ -11,6 +11,17 @@ export interface PublicUser {
   presence?: CreatorStatus;
   /** Creator's current public live room, when broadcasting (null otherwise). */
   liveRoomId?: string | null;
+  /**
+   * Chosen public name. Null for accounts that never set one — callers should
+   * fall back to the email local-part rather than showing a blank row.
+   */
+  displayName?: string | null;
+  /** Creator-only: the @handle from CreatorProfile. Absent for viewers. */
+  handle?: string | null;
+  /** Creator-only: badge state backing the verified tick. */
+  verificationStatus?: VerificationStatus;
+  /** Creator-only: country shown in profile headers. */
+  country?: string | null;
 }
 
 /** Private-chat request from a viewer to a creator (accepted opens a DM). */

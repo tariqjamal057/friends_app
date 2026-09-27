@@ -60,6 +60,7 @@ enum MessageKind {
   emoji
   system
   gift
+  image
 }
 
 enum MessageStatus {
@@ -717,7 +718,11 @@ model GiftCatalog {
 
 model Gift {
   id             String       @id @default(uuid())
-  roomId         String
+  /// A gift is either room-scoped (live tipping) or conversation-scoped
+  /// (private chat). Exactly one is set, so both columns are nullable and
+  /// neither side can claim the row.
+  roomId         String?
+  conversationId String?
   senderId       String
   recipientId    String
   giftId         String?
@@ -729,6 +734,7 @@ model Gift {
   createdAt      DateTime     @default(now())
 
   @@index([roomId])
+  @@index([conversationId])
   @@index([senderId])
   @@map("gifts")
 }
