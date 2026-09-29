@@ -364,7 +364,9 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         key,
         body.amountTokens,
       );
-      return { ok: true, balance: result.balance };
+      // Every other acked handler on this gateway nests its payload under
+      // `data`; clients unwrap that and treat a missing `data` as a failure.
+      return { ok: true, data: { balance: result.balance } };
     } catch (e) {
       return this.err((e as Error).message);
     }

@@ -340,8 +340,9 @@ export const homeSectionsApi = {
 export const discoveryApi = {
   liveNow: () => api.get<{ items: Room[] }>('/streams/live-now'),
   trending: () => api.get<{ items: Room[] }>('/trending'),
-  recommendations: (exclude?: string) =>
-    api.get<{ items: Room[] }>('/recommendations', { exclude }),
+  /** `exclude` is a creator id — the server drops every room of that creator. */
+  recommendations: (excludeCreatorId?: string) =>
+    api.get<{ items: Room[] }>('/recommendations', excludeCreatorId ? { exclude: excludeCreatorId } : undefined),
   recommendedCreators: () => api.get<{ items: CreatorProfile[] }>('/recommendations/creators'),
   categoryStreams: (slug: string, sort?: string) =>
     api.get<{

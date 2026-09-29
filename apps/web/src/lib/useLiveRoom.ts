@@ -290,11 +290,11 @@ export function useLiveRoom(roomId: string): LiveRoomState {
   /** Send a catalogue gift (giftId) or a creator-configured tip amount. */
   async function sendGift(giftId?: string | null, amountTokens?: number) {
     try {
-      const res = await emitAck<{ ok: true; balance: number }>(getLiveSocket(), 'gift:send', {
+      const { balance } = await emitAck<{ balance: number }>(getLiveSocket(), 'gift:send', {
         roomId,
         ...(giftId ? { giftId } : { amountTokens }),
       });
-      return { ok: true, balance: res.balance };
+      return { ok: true, balance };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : 'Could not send tip.' };
     }

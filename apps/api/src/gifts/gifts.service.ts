@@ -58,6 +58,12 @@ export class GiftsService {
 
     let price: number;
     let preset: TipAmountOption | null = null;
+    // Hoisted out of the catalogue branch below so a catalogue gift's real
+    // name and sticker reach the chat line and the celebration event. Before
+    // this they were dropped and every catalogue gift announced itself as the
+    // literal string "Tip" with no icon.
+    let giftName: string | null = null;
+    let giftIconUrl: string | null = null;
     if (amountTokens !== undefined) {
       if (giftId) {
         throw new AppError({
@@ -110,6 +116,8 @@ export class GiftsService {
         }
       }
       price = gift.tokenPrice;
+      giftName = gift.name;
+      giftIconUrl = gift.iconUrl;
     }
 
     const key = `gift:${idempotencyKey}`;
@@ -140,7 +148,19 @@ export class GiftsService {
       void record;
 
       const [sender, conversation] = await Promise.all([
-        this.prisma.user.findUnique({ where: { id: senderId }, select: { displayName: true } }),
+        // The sender fields a room chat line needs — no email, since this
+        // payload is broadcast to everyone in the room.
+        this.prisma.user.findUnique({
+          where: { id: senderId },
+          select: {
+            id: true,
+            displayName: true,
+            avatarUrl: true,
+            role: true,
+            status: true,
+            createdAt: true,
+          },
+        }),
         room.type === 'public'
           ? this.prisma.conversation.findFirst({ where: { roomId, type: 'room' }, select: { id: true } })
           : null,
@@ -153,8 +173,8 @@ export class GiftsService {
         senderName: string;
       } = {
         giftId,
-        giftName: preset?.label ?? 'Tip',
-        iconUrl: preset?.iconUrl ?? null,
+        giftName: preset?.label ?? giftName ?? 'Tip',
+        iconUrl: preset?.iconUrl ?? giftIconUrl,
         amountTokens: price,
         senderName: sender?.displayName ?? 'someone',
       };
@@ -181,6 +201,11 @@ export class GiftsService {
             content: JSON.stringify(giftInfo),
             status: 'sent',
             moderatedReason: null,
+            // Matches the shape the chat service replays from its backlog, so
+            // a line looks the same whether it arrived live or on reconnect.
+            sender: sender
+              ? { ...sender, createdAt: sender.createdAt.toISOString() }
+              : undefined,
             createdAt: message.createdAt.toISOString(),
           },
         });

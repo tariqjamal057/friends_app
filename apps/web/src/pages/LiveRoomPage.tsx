@@ -1,38 +1,88 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Gift as GiftIcon, Pin, SendHorizontal, Smile } from 'lucide-react';
+import {
+  BadgeCheck,
+  Gift as GiftIcon,
+  Maximize,
+  MessageSquare as MessageSquareIcon,
+  MessagesSquare,
+  Minimize,
+  Pin,
+  SendHorizontal,
+  SlidersHorizontal,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import {
   Button,
-  ChatMessage,
   Countdown,
   ErrorState,
-  GiftPicker,
   InsufficientBalanceDialog,
-  IconButton,
-  LiveRoomShell,
+  LiveChatLine,
   Modal,
   ReportDialog,
   Skeleton,
-  Avatar,
+  Spinner,
+  VideoPlayer,
   useToast,
+  type LiveChatIdentity,
+  type LiveChatTier,
 } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
-import type { Room } from '@friend-live/contracts';
+import type { CreatorProfile, CreatorVideo, Message, Room } from '@friend-live/contracts';
 import type { ChatRequestStatus } from '../api/resources';
-import { discoveryApi, giftsApi, reportsApi, streamsApi, usersApi, sessionsApi, chatRequestsApi, conversationsApi } from '../api/resources';
+import {
+  categoryFeedApi,
+  chatRequestsApi,
+  conversationsApi,
+  discoveryApi,
+  giftsApi,
+  reportsApi,
+  sessionsApi,
+  streamsApi,
+  usersApi,
+} from '../api/resources';
+import { displayName } from '../components/messages/format';
 import { useApi } from '../lib/useApi';
 import { useLiveRoom } from '../lib/useLiveRoom';
 import { getLiveSocket } from '../lib/liveSocket';
 import { useWallet } from '../lib/useWallet';
 import { useAuth } from '../auth/AuthContext';
-import { VideoPlayer } from '@friend-live/ui';
-import { LiveRoomCard } from '../components/LiveRoomCard';
+import { WatchModulePanel } from '../components/watch/WatchModulePanel';
+import { WatchTopTippers } from '../components/watch/WatchTopTippers';
+import { WatchGiftTray, type WatchGiftOption } from '../components/watch/WatchGiftTray';
+import { WatchModeTray } from '../components/watch/WatchModeTray';
+import { WatchRail } from '../components/watch/WatchRail';
+import { WatchCategoryTiles } from '../components/watch/WatchCategoryTiles';
+import { WatchRoomTile, WatchCreatorTile } from '../components/watch/WatchTiles';
+import { WatchElapsed } from '../components/watch/WatchElapsed';
+
+type ChatTab = 'public' | 'private';
+type Tray = 'gift' | 'mode' | null;
+type SessionKind = 'voice' | 'video';
+
+const MODERATOR_ROLES = new Set(['moderator', 'admin', 'support']);
+
+/** The stage's centre status line, in the viewer's words. */
+function modeHeadline(mode: string, state: string): string {
+  if (state === 'ended') return 'This stream has ended';
+  if (mode === 'offline') return 'Creator is offline';
+  if (mode === 'private_group') return 'Creator is hosting a private group';
+  if (mode === 'one_to_one') return 'Creator is in a private call';
+  return 'The creator will be right back';
+}
 
 export function LiveRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const stageRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
+  const { balance } = useWallet();
+  const { toast } = useToast();
+
   const { data: room, loading, error, refetch } = useApi(() => streamsApi.get(roomId!), [roomId]);
   const {
     state,
@@ -52,28 +102,26 @@ export function LiveRoomPage() {
     sessionEvent,
     clearSessionEvent,
   } = useLiveRoom(roomId!);
-  const { balance } = useWallet();
-  const { toast } = useToast();
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportTarget, setReportTarget] = useState<string | null>(null);
+
   const { data: groups, refetch: refetchGroups } = useApi(() => streamsApi.groups(roomId!), [roomId]);
-  const { data: rates } = useApi(async () => {
-    if (!room?.creatorId) return null;
-    return usersApi.sessionRates(room.creatorId);
-  }, [room?.creatorId]);
-  const [draft, setDraft] = useState('');
-  const [showInsufficient, setShowInsufficient] = useState(false);
-  const [insufficientPrice, setInsufficientPrice] = useState(0);
-  const [joining, setJoining] = useState<string | null>(null);
-  const [requesting, setRequesting] = useState(false);
-  const [pendingSession, setPendingSession] = useState<{ id: string; type: 'video' } | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [groupsOpen, setGroupsOpen] = useState(false);
-  const [giftsOpen, setGiftsOpen] = useState(false);
-  const [sendingGift, setSendingGift] = useState<string | null>(null);
+  const { data: rates } = useApi(
+    () => (room?.creatorId ? usersApi.sessionRates(room.creatorId) : Promise.resolve(null)),
+    [room?.creatorId],
+  );
   const { data: giftCatalog } = useApi(() => giftsApi.catalog(), []);
-  // Private-chat request state for this creator pair (chat invite, not a
-  // video-call request — those ride on `sessionEvent` / pendingSession).
+  // Follow state, the verification tick, bio and follower count all ride the
+  // creator profile — the room payload carries none of them.
+  const { data: creatorProfile } = useApi(
+    () => (room?.creator.handle ? usersApi.creatorByHandle(room.creator.handle) : Promise.resolve(null)),
+    [room?.creator?.handle],
+  );
+  // Room participants are the only source of chat sender identity: the socket
+  // delivers room messages as a bare senderId.
+  const { data: participants, refetch: refetchParticipants } = useApi(
+    () => streamsApi.participants(roomId!),
+    [roomId],
+  );
+
   const { data: chatRequestRow, setData: setChatRequestRow } = useApi(
     async () => (room?.creatorId ? chatRequestsApi.status(room.creatorId) : null),
     [room?.creatorId],
@@ -82,19 +130,142 @@ export function LiveRoomPage() {
   useEffect(() => {
     setChatRequestStatus(chatRequestRow?.status ?? null);
   }, [chatRequestRow]);
-  const related = useApi(() => discoveryApi.recommendations(room?.creatorId ?? undefined), [room?.creatorId]);
 
-  // Media is only ever mounted while the public stream is actually live:
-  // private engagements and pauses show a status card instead of video.
-  // The creator's presence status is GLOBAL ("private_group" while they host
-  // a group), so it must NOT hide media inside the group room itself — there
-  // the creator IS broadcasting to us. Only public rooms gate media on mode.
-  const isGroupRoom = room?.type === 'private_group' || room?.type === 'paid_group';
-  const mediaVisible = !!room && state === 'live' && (isGroupRoom || creatorMode === 'live');
+  const related = useApi(() => discoveryApi.recommendations(room?.creatorId), [room?.creatorId]);
+  const featured = useApi(() => discoveryApi.recommendedCreators(), []);
+  const categories = useApi(() => categoryFeedApi.all(6), []);
+
+  // The rail is a way out of this room, so the room itself never appears in it.
+  const relatedRooms = useMemo(
+    () => (related.data?.items ?? []).filter((r) => r.id !== room?.id),
+    [related.data?.items, room?.id],
+  );
+
+  const [draft, setDraft] = useState('');
+  const [chatTab, setChatTab] = useState<ChatTab>('public');
+  const [tray, setTray] = useState<Tray>(null);
+  const [muted, setMuted] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<string | null>(null);
+  const [showInsufficient, setShowInsufficient] = useState(false);
+  const [insufficientPrice, setInsufficientPrice] = useState(0);
+  const [joining, setJoining] = useState<string | null>(null);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [sendingGift, setSendingGift] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState<SessionKind | null>(null);
+  const [pendingSession, setPendingSession] = useState<{ id: string; type: SessionKind } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState<CreatorVideo | null>(null);
+
+  useEffect(() => {
+    setFollowing(Boolean(creatorProfile?.isFollowing));
+  }, [creatorProfile?.isFollowing]);
 
   useEffect(() => {
     refetchGroups();
   }, [groupNonce, refetchGroups]);
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  // Media is only ever mounted while the public stream is actually live:
+  // private engagements and pauses show a status card instead of video. The
+  // creator's presence status is GLOBAL ("private_group" while they host a
+  // group), so it must NOT hide media inside the group room itself.
+  const isGroupRoom = room?.type === 'private_group' || room?.type === 'paid_group';
+  const mediaVisible = !!room && state === 'live' && (isGroupRoom || creatorMode === 'live');
+  const connected = state !== 'reconnecting';
+  const settling = state === 'connecting' || state === 'reconnecting';
+
+  // A live WebRTC stream is consumed muted, so the large centre control is
+  // the un-mute affordance rather than a play/pause a live stream can't use.
+  useEffect(() => {
+    const audio = stream?.getAudioTracks()[0];
+    if (audio) audio.enabled = !muted;
+  }, [stream, muted]);
+
+  /**
+   * Roster fallback for chat senders. A room message carries its own sender,
+   * so this only matters for anything that arrives without one — and the
+   * roster is just whoever is present right now, so it is a fallback, not
+   * the source of truth.
+   */
+  const roster = useMemo(() => {
+    const map = new Map<string, LiveChatIdentity>();
+    if (room) {
+      map.set(room.creatorId, {
+        name: displayName(room.creator),
+        avatarUrl: creatorProfile?.avatarUrl ?? room.creator.avatarUrl ?? null,
+      });
+    }
+    for (const part of participants ?? []) {
+      if (!map.has(part.user.id)) {
+        map.set(part.user.id, { name: displayName(part.user), avatarUrl: part.user.avatarUrl });
+      }
+    }
+    return map;
+  }, [room, participants, creatorProfile?.avatarUrl]);
+
+  /** Who a line is from, and which tier tints it. */
+  const resolveSender = useCallback(
+    (message: Message): { identity?: LiveChatIdentity; tier: LiveChatTier } => {
+      const isCreator = !!room && message.senderId === room.creatorId;
+      // A creator's picture lives on their CreatorProfile, not on the User row
+      // the message carries, so the roster entry is the better avatar here.
+      if (isCreator) {
+        return { identity: roster.get(message.senderId), tier: 'creator' };
+      }
+      const sender = message.sender;
+      if (sender) {
+        return {
+          // Only a real public name. Accounts that never set one are named by
+          // the roster (which can still see their address) and otherwise left
+          // for the component's neutral fallback — "Unknown" in a live room
+          // reads as a fault rather than as anonymity.
+          identity: sender.displayName?.trim()
+            ? { name: sender.displayName.trim(), avatarUrl: sender.avatarUrl }
+            : roster.get(message.senderId),
+          tier: MODERATOR_ROLES.has(sender.role) ? 'moderator' : 'free',
+        };
+      }
+      const fallback = roster.get(message.senderId);
+      return fallback ? { identity: fallback, tier: 'free' } : { tier: 'free' };
+    },
+    [room, roster],
+  );
+
+  // The roster changes exactly when the viewer count does.
+  useEffect(() => {
+    const socket = getLiveSocket();
+    const onRoster = () => refetchParticipants();
+    socket.on('stream:viewer-count', onRoster);
+    return () => {
+      socket.off('stream:viewer-count', onRoster);
+    };
+  }, [refetchParticipants]);
+
+  useEffect(() => {
+    if (sessionEvent) setPendingSession(null);
+  }, [sessionEvent]);
+
+  // Joined private group that just ended: the backend resumed the creator's
+  // public stream — return to it so the view continues seamlessly.
+  useEffect(() => {
+    if (state !== 'ended' || !room?.parentRoomId) return;
+    toast('The private group ended — returning to the public stream.', 'info');
+    navigate(`/live/${room.parentRoomId}`, { replace: true });
+  }, [state, room?.parentRoomId, room, navigate, toast]);
+
+  // Keep the newest line in view as the room talks.
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages.length]);
 
   // Private-chat request lifecycle (accepted opens the DM thread).
   useEffect(() => {
@@ -120,59 +291,54 @@ export function LiveRoomPage() {
     };
   }, [navigate, setChatRequestRow, toast]);
 
-  async function requestPrivateChat() {
-    if (!room?.creatorId || chatRequestStatus === 'requested') return;
-    try {
-      const row = await chatRequestsApi.request(room.creatorId);
-      setChatRequestRow(row);
-      setChatRequestStatus(row.status);
-      toast('Chat request sent — the creator will respond.', 'info');
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not send chat request.', 'error');
-    }
-  }
-
-  async function openPrivateChat() {
-    if (!room?.creatorId) return;
-    try {
-      const conversation = await conversationsApi.open(room.creatorId);
-      navigate(`/messages/${conversation.id}`);
-    } catch {
-      toast('Could not open the chat. Try again.', 'error');
-    }
-  }
-
-  useEffect(() => {
-    if (sessionEvent) setPendingSession(null);
-  }, [sessionEvent]);
-
-  // Joined private group that just ended: the backend resumed the creator's
-  // public stream — return to it so the view continues seamlessly.
-  useEffect(() => {
-    if (state !== 'ended' || !room?.parentRoomId) return;
-    toast('The private group ended — returning to the public stream.', 'info');
-    navigate(`/live/${room.parentRoomId}`, { replace: true });
-  }, [state, room?.parentRoomId, room, navigate, toast]);
-
-  if (loading) return <Skeleton height={400} />;
+  if (loading) return <Skeleton height={480} />;
   if (error) return <ErrorState message={error} retryLabel="Retry" onRetry={refetch} />;
   if (!room) return <ErrorState message="Room not found." />;
+
   const creatorId = room.creatorId;
+  const creatorName = room.creator.displayName ?? room.creator.handle ?? room.creator.email ?? 'Creator';
+  // The room payload's avatar is null for some accounts; the creator profile
+  // is the authoritative one, so it is the fallback rather than a broken img.
+  const creatorAvatar = creatorProfile?.avatarUrl ?? room.creator.avatarUrl ?? '';
+  const liveGroups = (groups ?? []).filter((g) => g.status === 'live' || g.status === 'paused');
+  const scheduledGroups = (groups ?? []).filter((g) => g.status === 'scheduled');
+  const cheapestGroup = liveGroups.reduce<Room | null>(
+    (best, g) => (best === null || g.priceTokens < best.priceTokens ? g : best),
+    null,
+  );
+  const giftsEnabled = rates?.giftsEnabled !== false;
+
+  function requireBalance(amountTokens: number): boolean {
+    if (balance >= amountTokens) return true;
+    setInsufficientPrice(amountTokens);
+    setShowInsufficient(true);
+    return false;
+  }
+
+  async function toggleFollow() {
+    if (!creatorProfile) return;
+    const next = !following;
+    setFollowing(next);
+    try {
+      if (next) await usersApi.follow(creatorProfile.userId);
+      else await usersApi.unfollow(creatorProfile.userId);
+    } catch {
+      setFollowing(!next);
+      toast(next ? 'Could not follow this creator.' : 'Could not unfollow.', 'error');
+    }
+  }
 
   async function joinGroup(group: Room) {
-    if (balance < group.priceTokens) {
-      setInsufficientPrice(group.priceTokens);
-      setShowInsufficient(true);
-      return;
-    }
+    if (!requireBalance(group.priceTokens)) return;
     setJoining(group.id);
     try {
       await streamsApi.purchase(group.id);
       clearGroupInvite();
       navigate(`/live/${group.id}`);
     } catch {
-      setInsufficientPrice(group.priceTokens);
-      setShowInsufficient(true);
+      // The purchase can also fail server-side on a race with a concurrent
+      // spend; re-run the balance check so the viewer sees the real cause.
+      requireBalance(group.priceTokens);
     } finally {
       setJoining(null);
     }
@@ -180,38 +346,33 @@ export function LiveRoomPage() {
 
   function joinGroupById(groupId: string) {
     const group = (groups ?? []).find((g) => g.id === groupId);
-    if (group) joinGroup(group);
+    if (group) void joinGroup(group);
     else refetchGroups();
   }
 
-  async function requestPrivate() {
+  async function requestPrivate(kind: SessionKind) {
     if (creatorMode !== 'live') {
       toast('The creator is in a private session right now — try again soon.', 'info');
       return;
     }
-    const rate = rates?.videoRatePerMinTokens ?? 0;
+    const rate = kind === 'video' ? (rates?.videoRatePerMinTokens ?? 0) : (rates?.voiceRatePerMinTokens ?? 0);
     if (rate <= 0) return;
-    if (balance < rate) {
-      setInsufficientPrice(rate);
-      setShowInsufficient(true);
-      return;
-    }
-    setRequesting(true);
+    if (!requireBalance(rate)) return;
+    setRequesting(kind);
     try {
-      const session = await sessionsApi.request(creatorId, 'video');
-      setPendingSession({ id: session.id, type: 'video' });
+      const session = await sessionsApi.request(creatorId, kind);
+      setPendingSession({ id: session.id, type: kind });
       toast('Request sent — waiting for the creator to accept.', 'info');
     } catch (e) {
       if (e instanceof ApiClientError && e.code === 'INSUFFICIENT_BALANCE') {
-        setInsufficientPrice(rate);
-        setShowInsufficient(true);
+        requireBalance(rate);
       } else if (e instanceof ApiClientError && e.code === 'ROOM_NOT_LIVE') {
         toast('Creator is not live right now.', 'error');
       } else {
         toast('Could not send request. Please try again.', 'error');
       }
     } finally {
-      setRequesting(false);
+      setRequesting(null);
     }
   }
 
@@ -229,8 +390,26 @@ export function LiveRoomPage() {
     }
   }
 
-  const liveGroups = (groups ?? []).filter((g) => g.status === 'live' || g.status === 'paused');
-  const scheduledGroups = (groups ?? []).filter((g) => g.status === 'scheduled');
+  async function requestPrivateChat() {
+    if (!creatorId || chatRequestStatus === 'requested') return;
+    try {
+      const row = await chatRequestsApi.request(creatorId);
+      setChatRequestRow(row);
+      setChatRequestStatus(row.status);
+      toast('Chat request sent — the creator will respond.', 'info');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not send chat request.', 'error');
+    }
+  }
+
+  async function openPrivateChat() {
+    try {
+      const conversation = await conversationsApi.open(creatorId);
+      navigate(`/messages/${conversation.id}`);
+    } catch {
+      toast('Could not open the chat. Try again.', 'error');
+    }
+  }
 
   function submitMessage() {
     const message = draft.trim();
@@ -239,368 +418,456 @@ export function LiveRoomPage() {
     setDraft('');
   }
 
-  async function handleSendCustomTip(amountTokens: number) {
-    if (balance < amountTokens) {
-      setGiftsOpen(false);
-      setInsufficientPrice(amountTokens);
-      setShowInsufficient(true);
-      return;
-    }
-    setSendingGift(`custom:${amountTokens}`);
+  async function sendTip(option: WatchGiftOption) {
+    const isPreset = option.id.startsWith('custom:');
+    if (!requireBalance(option.priceTokens)) return;
+    setSendingGift(option.id);
     try {
-      const res = await sendGift(null, amountTokens);
+      const res = await sendGift(isPreset ? null : option.id, isPreset ? option.priceTokens : undefined);
       if (res.ok) {
-        setGiftsOpen(false);
+        setTray(null);
         return;
       }
-      if ((res.error ?? '').toUpperCase().includes('BALANCE')) {
-        setGiftsOpen(false);
-        setInsufficientPrice(amountTokens);
-        setShowInsufficient(true);
-      } else {
-        toast(res.error ?? 'Could not send tip.', 'error');
-      }
+      if ((res.error ?? '').toUpperCase().includes('BALANCE')) requireBalance(option.priceTokens);
+      else toast(res.error ?? 'Could not send tip.', 'error');
     } finally {
       setSendingGift(null);
     }
   }
 
-  async function handleSendGift(giftId: string, priceTokens: number) {
-    setSendingGift(giftId);
-    try {
-      const res = await sendGift(giftId);
-      if (res.ok) {
-        setGiftsOpen(false);
-        return;
-      }
-      if ((res.error ?? '').toUpperCase().includes('BALANCE')) {
-        setGiftsOpen(false);
-        setInsufficientPrice(priceTokens);
-        setShowInsufficient(true);
-      } else {
-        toast(res.error ?? 'Could not send tip.', 'error');
-      }
-    } finally {
-      setSendingGift(null);
-    }
+  const giftOptions: WatchGiftOption[] = giftsEnabled
+    ? [
+        ...(rates?.customTipAmounts ?? []).map((tip) => ({
+          id: `custom:${tip.amountTokens}`,
+          label: tip.label ?? `${tip.amountTokens} tokens`,
+          icon: tip.iconUrl ?? '💠',
+          priceTokens: tip.amountTokens,
+        })),
+        ...(giftCatalog ?? [])
+          .filter(
+            (g) => !rates?.enabledGiftIds || rates.enabledGiftIds.length === 0 || rates.enabledGiftIds.includes(g.id),
+          )
+          .slice(0, 12)
+          .map((g) => ({ id: g.id, label: g.name, icon: g.iconUrl ?? '🎁', priceTokens: g.tokenPrice })),
+      ]
+    : [];
+
+  const openProfile = () => navigate(`/creator/${room.creator.handle ?? creatorId}`);
+
+  function toggleFullscreen() {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void stage.requestFullscreen().catch(() => undefined);
   }
+
+  const openReport = (message: Message) => {
+    setReportTarget(message.id);
+    setReportOpen(true);
+  };
 
   return (
-    <div className="fl-live-room">
-      <header className="fl-live-room__header">
-        <div className="fl-live-room__creator">
-          <Avatar
-            src={room.creator.avatarUrl}
-            alt={room.creator.displayName ?? room.creator.handle ?? room.creator.email ?? 'Creator'}
-            size={40}
-            status="live"
-          />
-          <div className="fl-live-room__creator-copy">
-            <div className="fl-row" style={{ gap: 'var(--fl-space-2)' }}>
-              <strong>{room.creator.displayName ?? room.creator.handle ?? room.creator.email}</strong>
-              {room.creator.handle ? <span className="fl-hint">@{room.creator.handle}</span> : null}
-              <span className="fl-badge fl-badge--live">Live</span>
-              <span className="fl-hint">{viewerCount} watching</span>
-            </div>
-            <div className="fl-hint">{room.title}</div>
-          </div>
-        </div>
-        <div className="fl-live-room__header-actions">
-          <Button size="sm" variant="secondary" onClick={() => navigate(`/creator/${room.creator.handle ?? room.creatorId}`)}>
-            Profile
-          </Button>
-          <Button size="sm" onClick={() => navigate('/live-directory')}>Browse live</Button>
-          <span className="fl-badge fl-badge--neutral">Connection: {state === 'reconnecting' ? 'Reconnecting' : 'Good'}</span>
-        </div>
-      </header>
-      {pinnedMessage ? (
-        <div className="fl-live-room__pinned-banner" role="status">
-          <Pin size={13} strokeWidth={1.8} aria-hidden="true" />
-          <span className="fl-live-room__pinned-text">
-            {pinnedMessage.kind === 'gift' ? 'A tip was pinned' : pinnedMessage.content}
-          </span>
-        </div>
-      ) : null}
-
-      <div className="fl-live-room__main">
-        <section className="fl-live-room__media-column">
-          <div className="fl-live-room__chips" aria-label="Room modes">
-            <button
-              className={`fl-live-room__chip${creatorMode === 'live' ? ' fl-live-room__chip--active' : ''}`}
-              type="button"
-              onClick={() => setGroupsOpen(false)}
-            >
-              Public live
-            </button>
-            <button
-              className="fl-live-room__chip"
-              type="button"
-              disabled={liveGroups.length === 0 && scheduledGroups.length === 0}
-              onClick={() => setGroupsOpen(true)}
-            >
-              Group room{liveGroups.length > 0 ? ` · ${liveGroups[0]!.priceTokens.toLocaleString()}` : ''}
-            </button>
-            <button
-              className="fl-live-room__chip"
-              type="button"
-              disabled={!rates || rates.videoRatePerMinTokens <= 0}
-              onClick={() => void requestPrivate()}
-            >
-              Private 1:1{rates && rates.videoRatePerMinTokens > 0 ? ` · ${rates.videoRatePerMinTokens}/min` : ''}
-            </button>
-            <span className="fl-live-room__chips-spacer" />
-            <span className="fl-live-room__chip">Wallet: {balance.toLocaleString()} tokens</span>
-          </div>
-
-          <div className="fl-live-room__media">
-            <div ref={stageRef} className="fl-live-room__stage">
-          <LiveRoomShell
-            state={state}
-            title={room.title}
-            viewerCount={viewerCount}
-            hideState={!isGroupRoom && creatorMode !== 'live'}
-          >
+    <div className="fl-watch">
+      <div className="fl-watch__grid">
+        {/* ---------------- Stage ---------------- */}
+        <div className="fl-watch__stage" ref={stageRef}>
+          <div className="fl-watch__video">
             {mediaVisible ? (
-              <VideoPlayer stream={stream} streamType="live" muted autoPlay objectFit="cover" />
+              <VideoPlayer
+                stream={stream}
+                streamType="live"
+                muted={muted}
+                autoPlay
+                objectFit="cover"
+                onMutedChange={setMuted}
+              />
             ) : null}
-          </LiveRoomShell>
-              <div className="fl-tip-overlay" aria-live="polite">
-                {tips.map((tip) => (
-                  <span
-                    key={tip.key}
-                    className="fl-tip-float"
-                    style={{
-                      left: `${12 + ((tip.key.length * 37) % 64)}%`,
-                      // Larger tips celebrate bigger.
-                      ['--fl-tip-scale' as string]: tip.amountTokens >= 500 ? 1.7 : tip.amountTokens >= 100 ? 1.3 : 1,
-                    }}
-                    onAnimationEnd={() => expireTip(tip.key)}
-                  >
-                    <span className="fl-tip-float__icon" aria-hidden>{tip.iconUrl ?? '🎁'}</span>
-                    <span>
-                      <strong>{tip.senderName}</strong> tipped {tip.giftName} · {tip.amountTokens.toLocaleString()}
-                    </span>
-                  </span>
-                ))}
-              </div>
-          {!isGroupRoom && creatorMode !== 'live' ? (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'var(--fl-scrim)',
-                color: 'var(--fl-media-text)',
-              }}
-            >
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
-                  {creatorMode === 'offline'
-                    ? 'Creator is offline'
-                    : creatorMode === 'private_group'
-                      ? 'Creator is hosting a private group'
-                      : creatorMode === 'one_to_one'
-                        ? 'Creator is in a private call'
-                        : 'The creator will be right back'}
-                </div>
-                <div style={{ color: 'var(--fl-neutral-300)' }}>Only the status is shown — the stream resumes shortly.</div>
-              </div>
-            </div>
-          ) : null}
-            </div>
           </div>
+          <div className="fl-watch__veil" aria-hidden="true" />
 
-          <div className="fl-live-room__action-bar">
-            <div className="fl-live-room__action-group">
-              <span className="fl-badge fl-badge--neutral">{room.currentParticipants.toLocaleString()} total participants</span>
-              <span className="fl-badge fl-badge--neutral">Room type: {room.type}</span>
-            </div>
-            <div className="fl-live-room__action-group">
-              {liveGroups[0] ? (
-                <Button size="sm" variant="secondary" loading={joining === liveGroups[0].id} onClick={() => joinGroup(liveGroups[0]!)}>
-                  Group room · {liveGroups[0].priceTokens.toLocaleString()} tokens
-                </Button>
-              ) : null}
-              <Button size="sm" variant="secondary" onClick={() => setGiftsOpen(true)}>Send tip</Button>
-              <Button size="sm" onClick={() => requestPrivate()} disabled={!rates || rates.videoRatePerMinTokens <= 0} loading={requesting}>
-                Request private
-              </Button>
-            </div>
-          </div>
-
-          <div className="fl-live-room__details fl-card">
-            <div className="fl-card__body fl-stack">
-              <div>
-                <h1 className="fl-card__title">{room.title}</h1>
-                <p style={{ margin: 0, color: 'var(--fl-neutral-600)' }}>{room.description || 'Join the conversation and say hello.'}</p>
-              </div>
-              {(liveGroups.length > 0 || scheduledGroups.length > 0) ? (
-                <div className="fl-stack">
-                  <strong>Private rooms</strong>
-                  {liveGroups.map((group) => (
-                    <div key={group.id} className="fl-toolbar">
-                      <span>Live group · {group.priceTokens.toLocaleString()} tokens</span>
-                      <Button size="sm" loading={joining === group.id} onClick={() => joinGroup(group)}>Join group</Button>
-                    </div>
-                  ))}
-                  {scheduledGroups.map((group) => (
-                    <div key={group.id} className="fl-toolbar">
-                      <span>Starts in {group.scheduledForAt ? <Countdown targetAt={group.scheduledForAt} onComplete={refetchGroups} /> : '—'}</span>
-                      <span className="fl-hint">{group.priceTokens.toLocaleString()} tokens</span>
-                    </div>
-                  ))}
+          {!mediaVisible || settling || muted ? (
+            <div className="fl-watch__stage-center">
+              {!mediaVisible ? (
+                <div style={{ textAlign: 'center', color: '#fff' }}>
+                  <p style={{ margin: 0, fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
+                    {modeHeadline(creatorMode, state)}
+                  </p>
+                  <p style={{ margin: '4px 0 0', color: 'var(--fl-watch-dim)', fontSize: 'var(--fl-font-xs)' }}>
+                    Only the status is shown — the stream resumes shortly.
+                  </p>
                 </div>
-              ) : null}
-              {pendingSession ? (
-                <div className="fl-toolbar">
-                  <span>Waiting for creator to accept your {pendingSession.type} request.</span>
-                  <Button size="sm" variant="secondary" loading={cancelling} onClick={cancelPending}>Cancel request</Button>
+              ) : settling ? (
+                <div style={{ display: 'grid', placeItems: 'center', gap: 'var(--fl-space-3)', color: '#fff' }}>
+                  <Spinner />
+                  <span style={{ fontSize: 'var(--fl-font-xs)' }}>Connecting to the stream…</span>
                 </div>
-              ) : null}
-            </div>
-          </div>
-
-          <section className="fl-live-room__related" aria-label="Related live streams">
-            <h2 className="fl-eyebrow">Related cams</h2>
-            <div className="fl-live-room__related-grid">
-              {(related.data?.items ?? []).map((r) => (
-                <LiveRoomCard key={r.id} room={r} compact onClick={() => navigate(`/live/${r.id}`)} />
-              ))}
-            </div>
-          </section>
-        </section>
-
-        <aside className="fl-live-room__chat-column">
-          <div className="fl-live-room__chat-header">
-            <div className="fl-live-room__chat-tabs">
-              <button className="fl-live-room__chip fl-live-room__chip--active" type="button">Public chat</button>
-              <button className="fl-live-room__chip" type="button">Private messages</button>
-              {chatRequestStatus === 'accepted' ? (
-                <button className="fl-live-room__chip fl-live-room__chip--active" type="button" onClick={() => void openPrivateChat()}>
-                  Open private chat
-                </button>
-              ) : chatRequestStatus === 'requested' ? (
-                <button className="fl-live-room__chip" type="button" disabled style={{ opacity: 0.6, cursor: 'default' }}>
-                  Chat requested ✓
-                </button>
-              ) : chatRequestStatus === 'declined' ? (
-                <button className="fl-live-room__chip" type="button" onClick={() => void requestPrivateChat()}>
-                  Request chat again
-                </button>
               ) : (
-                <button className="fl-live-room__chip" type="button" onClick={() => void requestPrivateChat()}>
-                  Request chat
+                <button
+                  type="button"
+                  className="fl-watch__play-toggle"
+                  aria-label="Unmute stream"
+                  title="Unmute stream"
+                  onClick={() => setMuted(false)}
+                >
+                  <VolumeX size={28} strokeWidth={2} aria-hidden="true" />
                 </button>
               )}
             </div>
-            <span className="fl-hint">Chat open</span>
-          </div>
-          <div className="fl-live-room__chat-panel">
-            {topTippers.length > 0 ? (
-              <div
-                className="fl-card__body fl-stack"
-                style={{ borderBottom: '1px solid var(--fl-neutral-200)', gap: 'var(--fl-space-1)', padding: 'var(--fl-space-2) var(--fl-space-3)' }}
+          ) : null}
+
+          {/* Tip celebrations ride above the stage, below the controls. */}
+          <div className="fl-tip-overlay" aria-live="polite">
+            {tips.map((tip) => (
+              <span
+                key={tip.key}
+                className="fl-tip-float"
+                style={{
+                  left: `${12 + ((tip.key.length * 37) % 64)}%`,
+                  ['--fl-tip-scale' as string]: tip.amountTokens >= 500 ? 1.7 : tip.amountTokens >= 100 ? 1.3 : 1,
+                }}
+                onAnimationEnd={() => expireTip(tip.key)}
               >
-                <strong style={{ fontSize: 'var(--fl-font-xs)', color: '#b45309' }}>🏆 Top tippers</strong>
-                <div className="fl-row" style={{ flexWrap: 'wrap', gap: 'var(--fl-space-2)' }}>
-                  {topTippers.slice(0, 3).map((t, i) => (
-                    <span key={t.senderId} className="fl-badge fl-badge--neutral">
-                      {['🥇', '🥈', '🥉'][i]} {t.senderName} · {t.totalTokens.toLocaleString()}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <div className="fl-card__body fl-toolbar" style={{ borderBottom: '1px solid var(--fl-neutral-200)' }}>
-              <strong>Room messages</strong>
-              <Button size="sm" variant="ghost" onClick={() => toast('Chat view cleared.', 'info')}>Clear view</Button>
-            </div>
-            <div className="fl-live-room__chat-list fl-chat">
-            {messages.length === 0 ? (
-              <span className="fl-muted" style={{ fontSize: 'var(--fl-font-sm)' }}>
-                Say hello to the room.
+                <span className="fl-tip-float__icon" aria-hidden>
+                  {tip.iconUrl ?? '🎁'}
+                </span>
+                <span>
+                  <strong>{tip.senderName}</strong> sent <strong>{tip.giftName}</strong> ·{' '}
+                  <span className="fl-watch__num">{tip.amountTokens.toLocaleString()}</span>
+                </span>
               </span>
-            ) : (
-              messages.map((m) => (
-                <div key={m.id} style={{ position: 'relative' }}>
-                  <ChatMessage message={m} own={m.senderId === user?.id} />
-                  {m.senderId !== user?.id && m.kind === 'text' ? (
-                    <button
-                      type="button"
-                      aria-label={`Report message from ${m.senderId}`}
-                      title="Report message"
-                      style={{
-                        position: 'absolute',
-                        right: 0,
-                        top: 0,
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--fl-neutral-400)',
-                        cursor: 'pointer',
-                        fontSize: 'var(--fl-font-xs)',
-                      }}
-                      onClick={() => {
-                        setReportTarget(m.id);
-                        setReportOpen(true);
-                      }}
-                    >
-                      ⚑
-                    </button>
-                  ) : null}
-                </div>
-              ))
-            )}
-            </div>
-            {(rates?.giftsEnabled !== false && (rates?.customTipAmounts?.length ?? 0) > 0) ? (
-              <div className="fl-live-room__sticker-row" aria-label="Quick tip stickers">
-                {(rates?.customTipAmounts ?? []).map((tip) => (
+            ))}
+          </div>
+
+          <div className="fl-watch__stage-top">
+            <div className="fl-watch__creator-line">
+              <button type="button" className="fl-watch__creator" onClick={openProfile}>
+                <span className="fl-watch__creator-avatar">
+                  <img src={creatorAvatar} alt={creatorName} width={44} height={44} />
+                  {state === 'live' ? <span className="fl-watch__live-dot" /> : null}
+                </span>
+                <span className="fl-watch__creator-copy">
+                  <span className="fl-watch__creator-name">
+                    {creatorName}
+                    {creatorProfile?.verificationStatus === 'verified' ? (
+                      <BadgeCheck
+                        size={15}
+                        strokeWidth={2.5}
+                        className="fl-watch__verified"
+                        aria-label="Verified creator"
+                      />
+                    ) : null}
+                    <span className="fl-watch__pill fl-watch__pill--live">LIVE</span>
+                  </span>
+                  <span className="fl-watch__creator-meta">
+                    <span className="fl-watch__num">{viewerCount.toLocaleString()}</span> watching ·{' '}
+                    <WatchElapsed startedAt={room.startedAt} live={state === 'live'} />
+                  </span>
+                </span>
+              </button>
+
+              <div className="fl-watch__stage-actions">
+                {room.category ? (
+                  <span className="fl-watch__pill">
+                    {room.category.icon ? <span aria-hidden>{room.category.icon}</span> : null}
+                    {room.category.name}
+                  </span>
+                ) : null}
+                {creatorProfile ? (
                   <button
-                    key={`quick-${tip.amountTokens}`}
                     type="button"
-                    className="fl-live-room__sticker"
-                    title={`${tip.label ?? 'Tip'} — ${tip.amountTokens} tokens`}
-                    disabled={sendingGift !== null}
-                    onClick={() => void handleSendCustomTip(tip.amountTokens)}
+                    className={`fl-watch__follow${following ? ' fl-watch__follow--on' : ''}`}
+                    onClick={() => void toggleFollow()}
                   >
-                    <span aria-hidden style={{ fontSize: 18 }}>
-                      {tip.iconUrl ?? '💠'}
-                    </span>
-                    <span className="fl-live-room__sticker-price">{tip.amountTokens}</span>
+                    {following ? 'Following' : 'Follow'}
                   </button>
-                ))}
+                ) : null}
               </div>
+            </div>
+
+            {creatorProfile ? (
+              <WatchModulePanel
+                creator={creatorProfile}
+                title={room.title}
+                onViewProfile={openProfile}
+                onPlayVideo={setVideoPlaying}
+              />
             ) : null}
-            <div className="fl-live-room__chat-composer">
-            <IconButton label="Add emoji" onClick={() => setDraft((value) => `${value} :)`)}>
-              <Smile size={16} strokeWidth={2} aria-hidden="true" />
-            </IconButton>
-            <IconButton label="Send a tip" onClick={() => setGiftsOpen(true)}>
-              <GiftIcon size={16} strokeWidth={2} aria-hidden="true" />
-            </IconButton>
+          </div>
+
+          <div className="fl-watch__stage-bottom">
+            <div className="fl-watch__stage-actions">
+              <button
+                type="button"
+                className="fl-watch__composer-btn"
+                aria-label={muted ? 'Unmute stream' : 'Mute stream'}
+                title={muted ? 'Unmute' : 'Mute'}
+                onClick={() => setMuted((m) => !m)}
+              >
+                {muted ? (
+                  <VolumeX size={18} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Volume2 size={18} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+              <span
+                className={`fl-watch__stage-badge${connected ? '' : ' fl-watch__stage-badge--warn'}`}
+                role="status"
+              >
+                {state === 'live' ? 'Live' : state === 'paused' ? 'Paused' : state === 'ended' ? 'Ended' : 'Reconnecting'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="fl-watch__composer-btn"
+              aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              onClick={toggleFullscreen}
+            >
+              {fullscreen ? (
+                <Minimize size={18} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Maximize size={18} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* ---------------- Chat ---------------- */}
+        <aside className="fl-watch__chat" aria-label="Room chat">
+          <div className="fl-watch__chat-head">
+            <div className="fl-watch__chat-headline">
+              <span>
+                <MessagesSquare
+                  size={16}
+                  strokeWidth={2}
+                  style={{ color: 'var(--fl-brand-300)', verticalAlign: '-3px' }}
+                  aria-hidden="true"
+                />{' '}
+                Room
+              </span>
+              <span className={`fl-watch__chat-status${connected ? '' : ' fl-watch__chat-status--warn'}`}>
+                {connected ? (
+                  <Wifi size={12} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <WifiOff size={12} strokeWidth={2} aria-hidden="true" />
+                )}
+                {connected ? 'Connection good' : 'Reconnecting'}
+              </span>
+            </div>
+            <div className="fl-watch__chat-tabs" role="tablist" aria-label="Chat channels">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chatTab === 'public'}
+                className={`fl-watch__chat-tab${chatTab === 'public' ? ' fl-watch__chat-tab--active' : ''}`}
+                onClick={() => setChatTab('public')}
+              >
+                Public chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chatTab === 'private'}
+                disabled={chatRequestStatus === 'requested'}
+                className={`fl-watch__chat-tab${chatTab === 'private' ? ' fl-watch__chat-tab--active' : ''}`}
+                onClick={() => {
+                  setChatTab('private');
+                  if (chatRequestStatus === 'accepted') void openPrivateChat();
+                  else if (chatRequestStatus !== 'requested') void requestPrivateChat();
+                }}
+              >
+                {chatTab === 'private' ? (
+                  <MessageSquareIcon size={13} strokeWidth={2} aria-hidden="true" />
+                ) : null}
+                {chatRequestStatus === 'accepted'
+                  ? 'Open private chat'
+                  : chatRequestStatus === 'requested'
+                    ? 'Chat requested'
+                    : chatRequestStatus === 'declined'
+                      ? 'Request again'
+                      : 'Private chat'}
+                {chatRequestStatus === 'requested' ? (
+                  <span className="fl-watch__chat-tab-tag">pending</span>
+                ) : null}
+              </button>
+            </div>
+          </div>
+
+          <WatchTopTippers tippers={topTippers} />
+
+          {pinnedMessage ? (
+            <div className="fl-watch__pinned" role="status">
+              <Pin size={13} strokeWidth={2} aria-hidden="true" />
+              <span className="fl-watch__pinned-text">
+                {pinnedMessage.kind === 'gift' ? 'A tip was pinned' : pinnedMessage.content}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="fl-watch__messages" ref={listRef} role="log" aria-live="polite" aria-label="Messages">
+            {messages.length === 0 ? (
+              <p className="fl-watch__empty">Say hello to the room.</p>
+            ) : (
+              messages.map((m) => {
+                const sender = resolveSender(m);
+                return (
+                  <LiveChatLine
+                    key={m.id}
+                    message={m}
+                    tier={sender.tier}
+                    own={m.senderId === user?.id}
+                    identity={sender.identity}
+                    onReport={openReport}
+                  />
+                );
+              })
+            )}
+          </div>
+
+          {tray === 'gift' ? (
+            <WatchGiftTray options={giftOptions} disabled={sendingGift !== null} onSelect={(o) => void sendTip(o)} />
+          ) : null}
+          {tray === 'mode' ? (
+            <WatchModeTray
+              groupPriceTokens={cheapestGroup ? cheapestGroup.priceTokens : null}
+              videoRatePerMin={rates?.videoRatePerMinTokens ?? 0}
+              voiceRatePerMin={rates?.voiceRatePerMinTokens ?? 0}
+              busy={requesting ?? (joining ? 'group' : null)}
+              onGroup={() => {
+                if (cheapestGroup) void joinGroup(cheapestGroup);
+                else setGroupsOpen(true);
+              }}
+              onPrivateVideo={() => void requestPrivate('video')}
+              onPrivateVoice={() => void requestPrivate('voice')}
+            />
+          ) : null}
+
+          <div className="fl-watch__composer">
+            <button
+              type="button"
+              className={`fl-watch__composer-btn fl-watch__composer-btn--gift${tray === 'gift' ? ' fl-watch__composer-btn--on' : ''}`}
+              aria-label="Open gifts"
+              aria-expanded={tray === 'gift'}
+              title="Gifts"
+              disabled={giftOptions.length === 0}
+              onClick={() => setTray((t) => (t === 'gift' ? null : 'gift'))}
+            >
+              <GiftIcon size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`fl-watch__composer-btn fl-watch__composer-btn--mode${tray === 'mode' ? ' fl-watch__composer-btn--on' : ''}`}
+              aria-label="Open private modes"
+              aria-expanded={tray === 'mode'}
+              title="Private modes"
+              onClick={() => setTray((t) => (t === 'mode' ? null : 'mode'))}
+            >
+              <SlidersHorizontal size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
             <input
-              className="fl-input"
+              className="fl-watch__composer-input"
               aria-label="Public message"
-              placeholder="Public message..."
+              placeholder="Say something nice..."
               value={draft}
+              maxLength={500}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') submitMessage();
               }}
             />
-            <IconButton label="Send message" active={Boolean(draft.trim())} onClick={submitMessage}>
-              <SendHorizontal size={16} strokeWidth={2} aria-hidden="true" />
-            </IconButton>
-            </div>
+            <button
+              type="button"
+              className="fl-watch__composer-btn fl-watch__composer-send"
+              aria-label="Send message"
+              title="Send message"
+              disabled={!draft.trim()}
+              onClick={submitMessage}
+            >
+              <SendHorizontal size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
           </div>
-          <div className="fl-live-room__safety-note">
-            <strong>Safety note</strong>
-            <span>Use ⚑ on any message to report it. Block and mute are on profiles.</span>
+
+          <div className="fl-watch__chat-foot">
+            {pendingSession ? (
+              <span role="status" style={{ color: 'var(--fl-brand-300)' }}>
+                {pendingSession.type} request pending ·{' '}
+                <button
+                  type="button"
+                  onClick={() => void cancelPending()}
+                  style={{
+                    border: 0,
+                    background: 'transparent',
+                    color: 'inherit',
+                    font: 'inherit',
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {cancelling ? 'Cancelling…' : 'Cancel'}
+                </button>
+              </span>
+            ) : scheduledGroups.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setGroupsOpen(true)}
+                style={{
+                  border: 0,
+                  background: 'transparent',
+                  color: 'inherit',
+                  font: 'inherit',
+                  textDecoration: 'underline',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                {scheduledGroups.length} group room{scheduledGroups.length > 1 ? 's' : ''} scheduled
+              </button>
+            ) : (
+              <span>
+                <span className="fl-watch__num">{balance.toLocaleString()}</span> tokens · use ⚑ on any message
+                to report it.
+              </span>
+            )}
           </div>
         </aside>
       </div>
 
+      {/* ---------------- Below the fold ---------------- */}
+      <div className="fl-watch__below">
+        <WatchRail
+          title="Related live rooms"
+          subtitle="More rooms live right now"
+          listKey={`related:${room.id}`}
+          items={relatedRooms}
+          loading={related.loading}
+          error={related.error}
+          onRetry={related.refetch}
+          emptyLabel="No other rooms are live yet."
+          renderItem={(r) => <WatchRoomTile key={r.id} room={r} onClick={() => navigate(`/live/${r.id}`)} />}
+        />
+
+        <WatchRail
+          title="Featured creators"
+          subtitle="Creators you might enjoy"
+          listKey="featured"
+          items={featured.data?.items ?? []}
+          loading={featured.loading}
+          error={featured.error}
+          onRetry={featured.refetch}
+          emptyLabel="No creators to suggest yet."
+          renderItem={(c: CreatorProfile) => (
+            <WatchCreatorTile key={c.userId} creator={c} onClick={() => navigate(`/creator/${c.handle}`)} />
+          )}
+        />
+
+        <WatchCategoryTiles
+          groups={categories.data?.groups ?? []}
+          loading={categories.loading}
+          onSelect={(slug) => navigate(`/?category=${encodeURIComponent(slug)}`)}
+        />
+      </div>
+
+      {/* ---------------- Dialogs ---------------- */}
       <InsufficientBalanceDialog
         open={showInsufficient}
         price={insufficientPrice}
@@ -635,10 +902,7 @@ export function LiveRoomPage() {
               : 'The creator started a private group.'}
           </span>
           {groupInvite && !groupInvite.scheduled ? (
-            <Button
-              loading={joining === groupInvite.groupId}
-              onClick={() => joinGroupById(groupInvite.groupId)}
-            >
+            <Button loading={joining === groupInvite.groupId} onClick={() => joinGroupById(groupInvite.groupId)}>
               Join
               {groupInvite.priceTokens > 0 ? ` · ${groupInvite.priceTokens.toLocaleString()} tokens` : ''}
             </Button>
@@ -678,6 +942,7 @@ export function LiveRoomPage() {
           )}
         </div>
       </Modal>
+
       <Modal open={groupsOpen} onClose={() => setGroupsOpen(false)} title="Group rooms">
         <div className="fl-stack">
           {liveGroups.length === 0 && scheduledGroups.length === 0 ? (
@@ -709,38 +974,16 @@ export function LiveRoomPage() {
           ))}
         </div>
       </Modal>
-      <Modal open={giftsOpen} onClose={() => setGiftsOpen(false)} title="Send a tip">
-        <div className="fl-stack">
-          <p style={{ margin: 0, color: 'var(--fl-neutral-600)' }}>
-            Tips appear in the room chat and celebrate on the stream. Balance:{' '}
-            <strong>{balance.toLocaleString()} tokens</strong>
-          </p>
-          {rates?.giftsEnabled === false ? (
-            <span className="fl-muted">This creator has disabled tips.</span>
-          ) : (() => {
-            // Creator-curated platform stickers: null selection = all active.
-            const catalog = (giftCatalog ?? []).filter(
-              (g) =>
-                !rates?.enabledGiftIds ||
-                rates.enabledGiftIds.length === 0 ||
-                rates.enabledGiftIds.includes(g.id),
-            );
-            return catalog.length === 0 && (rates?.customTipAmounts?.length ?? 0) === 0 ? (
-              <span className="fl-muted">This creator offers no tip options.</span>
-            ) : (
-              <GiftPicker
-                catalog={catalog}
-                customAmounts={rates?.customTipAmounts ?? []}
-                disabled={sendingGift !== null}
-                onSend={(gift) => void handleSendGift(gift.id, gift.tokenPrice)}
-                onSendCustom={(amountTokens) => void handleSendCustomTip(amountTokens)}
-              />
-            );
-          })()}
-          <Button size="sm" variant="ghost" onClick={() => navigate('/wallet?tab=add-funds')}>
-            Need more tokens?
-          </Button>
-        </div>
+
+      <Modal open={Boolean(videoPlaying)} onClose={() => setVideoPlaying(null)} title={videoPlaying?.title ?? 'Video'}>
+        {videoPlaying ? (
+          <div className="fl-stack">
+            <VideoPlayer src={videoPlaying.url} streamType="on-demand" objectFit="contain" autoPlay />
+            <p className="fl-muted" style={{ margin: 0 }}>
+              {videoPlaying.views.toLocaleString()} views
+            </p>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

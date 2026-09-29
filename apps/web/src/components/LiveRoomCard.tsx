@@ -14,10 +14,17 @@ export function LiveRoomCard({
   room,
   onClick,
   compact = false,
+  static: posterOnly = false,
 }: {
   room: Room;
   onClick?: () => void;
   compact?: boolean;
+  /**
+   * Render the poster only, never opening a mediasoup consumer. Each preview
+   * is a full recv transport, so a below-the-fold grid of live cards would
+   * hold a dozen of them open behind the room the viewer is actually in.
+   */
+  static?: boolean;
 }) {
   const { user } = useAuth();
   const { subscribe, presence } = usePresence();
@@ -34,7 +41,7 @@ export function LiveRoomCard({
   const liveStatus = presence[creatorId] ?? room.creator.presence ?? 'offline';
   const isLive = room.status === 'live';
   const mediaAllowed = isLive && liveStatus === 'live';
-  const { stream } = useLivePreview(mediaAllowed && user ? room.id : null);
+  const { stream } = useLivePreview(mediaAllowed && user && !posterOnly ? room.id : null);
   const busyLabel = useMemo(() => STATUS_LABEL[liveStatus] ?? null, [liveStatus]);
 
   return (

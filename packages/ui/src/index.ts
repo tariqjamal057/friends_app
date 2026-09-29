@@ -32,6 +32,7 @@ export * from './components/GiftPicker';
 export * from './components/Input';
 export * from './components/InsufficientBalanceDialog';
 export * from './components/IconButton';
+export * from './components/LiveChatLine';
 export * from './components/LiveRoomShell';
 export * from './components/MembershipCard';
 export * from './components/ModerationQueueRow';

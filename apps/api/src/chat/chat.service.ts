@@ -7,6 +7,26 @@ import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 import { InternalEvent } from '../common/events';
 
+/**
+ * Room chat carries the sender alongside the message, matching the direct
+ * message service. Without it a client can only render a room line as a
+ * bare `senderId`, and a viewer who has already left the room can never be
+ * named at all — the participant roster is only the people present *now*.
+ *
+ * `email` is deliberately absent: a public room fans this out to every
+ * viewer, and a chat line needs a name, a picture and a role — not an
+ * address. A direct message has two participants, which is a different
+ * calculation.
+ */
+const SENDER_SELECT = {
+  id: true,
+  displayName: true,
+  avatarUrl: true,
+  role: true,
+  status: true,
+  createdAt: true,
+} as const;
+
 const MESSAGE_SELECT = {
   id: true,
   conversationId: true,
@@ -16,6 +36,7 @@ const MESSAGE_SELECT = {
   status: true,
   moderatedReason: true,
   createdAt: true,
+  sender: { select: SENDER_SELECT },
 } as const;
 
 @Injectable()
