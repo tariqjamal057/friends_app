@@ -236,6 +236,103 @@ class UpdateFiltersDto {
   wordFilters?: string[];
 }
 
+const CHAT_AUDIENCE_VALUES = ['verified_users', 'everyone', 'followers', 'fan_club'] as const;
+
+/**
+ * "My Show Settings" — the studio settings console's own write path. Every
+ * field is optional so the console can save one card without clobbering the
+ * others.
+ */
+export class UpdateShowSettingsDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  publicActivities?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  privateActivities?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  privateShows?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  offlineStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  coverImageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  teaserVideoUrl?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  personalOffersEnabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  personalOfferDiscount?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  todayTopic?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  showGoalLabel?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000000)
+  showGoalTokens?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  xAutopost?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  recordPublic?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  recordPrivate?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(500)
+  recordPricePerMinToken?: number;
+
+  @IsOptional()
+  @IsIn(CHAT_AUDIENCE_VALUES)
+  whoCanChat?: (typeof CHAT_AUDIENCE_VALUES)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000000)
+  kingOfRoomTokens?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  interactiveToyProvider?: string;
+}
+
 @Controller('studio')
 @UseGuards(JwtAuthGuard)
 export class StudioController {
@@ -299,6 +396,16 @@ export class StudioController {
   @Put('rates')
   updateRates(@CurrentUser() user: AuthUser, @Body() dto: UpdateRatesDto) {
     return this.studio.updateRates(user.id, dto);
+  }
+
+  @Get('show-settings')
+  showSettings(@CurrentUser() user: AuthUser) {
+    return this.studio.showSettings(user.id);
+  }
+
+  @Put('show-settings')
+  updateShowSettings(@CurrentUser() user: AuthUser, @Body() dto: UpdateShowSettingsDto) {
+    return this.studio.updateShowSettings(user.id, dto);
   }
 
   @Get('session-requests')

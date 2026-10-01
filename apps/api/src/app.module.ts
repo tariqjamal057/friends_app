@@ -6,7 +6,9 @@ import { AdminModule } from './admin/admin.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
+import { BotsModule } from './bots/bots.module';
 import { CreatorContentModule } from './creator-content/creator-content.module';
+import { CreatorFeedModule } from './creator-feed/creator-feed.module';
 import { CallsModule } from './calls/calls.module';
 import { ChatModule } from './chat/chat.module';
 import { ChatRequestsModule } from './chat-requests/chat-requests.module';
@@ -20,6 +22,7 @@ import { MessagesModule } from './messages/messages.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PresenceModule } from './presence/presence.module';
+import { ReferralModule } from './referral/referral.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { ReportsModule } from './reports/reports.module';
@@ -48,6 +51,9 @@ import { UploadsModule } from './uploads/uploads.module';
     UsersModule,
     CategoriesModule,
     CreatorContentModule,
+    CreatorFeedModule,
+    BotsModule,
+    ReferralModule,
     StreamsModule,
     StudioModule,
     ScheduleModule,

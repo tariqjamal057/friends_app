@@ -7,10 +7,42 @@ import {
 import {
   DefaultVideoLayout,
   defaultLayoutIcons,
+  type DefaultVideoLayoutSlots,
 } from '@vidstack/react/player/layouts/default';
 import '@vidstack/react/player/styles/default/theme.css';
 import '@vidstack/react/player/styles/default/layouts/video.css';
 import { useEffect, useRef, type CSSProperties } from 'react';
+
+/**
+ * 'default' — the full layout, for VOD surfaces and the creator media modal.
+ * 'live'    — the browser chrome only: play, volume and fullscreen. Every
+ *              control that a stream cannot honour is removed, so a live room
+ *              does not grow a second control layer on top of this one.
+ */
+export type VideoPlayerControls = 'default' | 'live';
+
+/**
+ * Slots dropped for a live stream. A scrub bar, PiP, chapter/caption pickers
+ * and a download button have no meaning without a seekable timeline. `title`
+ * goes because a live surface draws its own creator line over the top of the
+ * frame, and `liveButton` goes because seeking back to a live edge does not
+ * exist for a WebRTC stream — leaving it would put a second, inert "LIVE"
+ * badge next to the status pill the surface already shows.
+ */
+const LIVE_SLOTS: DefaultVideoLayoutSlots = {
+  title: null,
+  chapterTitle: null,
+  timeSlider: null,
+  liveButton: null,
+  pipButton: null,
+  airPlayButton: null,
+  googleCastButton: null,
+  captionButton: null,
+  captions: null,
+  downloadButton: null,
+  chaptersMenu: null,
+  settingsMenu: null,
+};
 
 export interface VideoPlayerProps {
   /** VOD source URL (mp4/webm/HLS). */
@@ -19,6 +51,8 @@ export interface VideoPlayerProps {
   stream?: MediaStream | null;
   /** 'live' hides the seek bar/time and shows the live indicator. */
   streamType?: 'live' | 'on-demand';
+  /** Which control layout to mount. Defaults to the full one. */
+  controls?: VideoPlayerControls;
   muted?: boolean;
   /** Fired whenever the user (or player) mutes/unmutes. */
   onMutedChange?: (muted: boolean) => void;
@@ -35,11 +69,16 @@ export interface VideoPlayerProps {
  * Shared video player used across the app. Wraps Vidstack's MediaPlayer so
  * every surface gets consistent controls, fullscreen, keyboard shortcuts and
  * autoplay handling without per-page plumbing.
+ *
+ * The layout is the *only* control layer: callers overlay information, not
+ * transport controls, so a viewer's volume and fullscreen buttons are never
+ * rendered twice.
  */
 export function VideoPlayer({
   src,
   stream,
   streamType = 'on-demand',
+  controls = 'default',
   muted = false,
   onMutedChange,
   autoPlay = true,
@@ -74,7 +113,11 @@ export function VideoPlayer({
       <MediaProvider>
         {poster && !stream ? <Poster className="vds-poster" src={poster} alt={title ?? ''} /> : null}
       </MediaProvider>
-      <DefaultVideoLayout icons={defaultLayoutIcons} noScrubGesture={streamType === 'live'} />
+      <DefaultVideoLayout
+        icons={defaultLayoutIcons}
+        noScrubGesture={streamType === 'live'}
+        slots={controls === 'live' ? LIVE_SLOTS : undefined}
+      />
     </MediaPlayer>
   );
 }

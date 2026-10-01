@@ -54,6 +54,24 @@ export interface RoomParticipant {
   joinedAt: string;
 }
 
+/**
+ * How a participant reads in chat. `vip` is derived from an active Fan Club
+ * membership rather than stored, and `creator`/`moderator` come from the
+ * room's own participant roles — so the same person can read as a VIP in one
+ * room and a plain viewer in another.
+ */
+export type ChatRole = 'creator' | 'moderator' | 'vip' | 'viewer';
+
+/** userId → role, delivered in the `stream:join` snapshot. */
+export type ParticipantRoleMap = Record<string, ChatRole>;
+
+export interface RoomSnapshot {
+  roomStatus: string | null;
+  creatorStatus: string | null;
+  viewerCount: number;
+  participants?: ParticipantRoleMap;
+}
+
 export interface MediaToken {
   routerRtpCapabilities: unknown;
   producerTransportOptions?: unknown;

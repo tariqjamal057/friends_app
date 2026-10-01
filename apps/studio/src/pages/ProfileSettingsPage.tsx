@@ -1,21 +1,27 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  Camera,
-  Check,
-  ChevronDown,
-  ExternalLink,
-  LockKeyhole,
-  MapPin,
-  ShieldCheck,
-  UserRound,
-} from 'lucide-react';
-import { Button, Input, Select, Skeleton, Toggle, useToast } from '@friend-live/ui';
+import { ArrowLeft, Check, ChevronDown } from 'lucide-react';
+import { Button, Input, Select, Skeleton, useToast } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
-import type { CategoryNode, VerificationStatus } from '@friend-live/contracts';
+import type {
+  CategoryNode,
+  ScheduledStreamDto,
+  ShowSettings,
+  VerificationStatus,
+} from '@friend-live/contracts';
 import { api, mediaUrl, uploadFile } from '../api/client';
-import { studioApi } from '../api/resources';
+import { authApi, studioApi, type CreatorRates } from '../api/resources';
+import { useApi } from '../lib/useApi';
+import { useProfileMedia } from '../lib/useProfileMedia';
+import { ProfileHero } from '../components/profile/ProfileHero';
+import { ProfileInfoPanel } from '../components/profile/ProfileInfoPanel';
+import { PrivateShowsPanel } from '../components/profile/PrivateShowsPanel';
+import { EpicGoalPanel } from '../components/profile/EpicGoalPanel';
+import { BroadcastSchedulePanel } from '../components/profile/BroadcastSchedulePanel';
+import { CustomPanelsPanel } from '../components/profile/CustomPanelsPanel';
+import { FlirtingModePanel } from '../components/profile/FlirtingModePanel';
+import { MediaRail } from '../components/profile/MediaRail';
+import { PhotosTab, VideosTab } from '../components/profile/ProfileMediaTabs';
 
 const AGE_GROUP_OPTIONS = ['18-24', '25-34', '35-44', '45+'].map((value) => ({
   value,
@@ -29,10 +35,7 @@ const ETHNICITY_OPTIONS = [
   'Mixed',
   'South Asian',
   'White',
-].map((value) => ({
-  value,
-  label: value,
-}));
+].map((value) => ({ value, label: value }));
 const BODY_TYPE_OPTIONS = ['Slim', 'Athletic', 'Curvy', 'Average', 'BBW'].map((value) => ({
   value,
   label: value,
@@ -91,8 +94,8 @@ const LANGUAGE_OPTIONS = [
   'Korean',
 ].map((value) => ({ value, label: value }));
 
+type ProfileTab = 'profile' | 'videos' | 'photos';
 type CreatorStatus = Awaited<ReturnType<typeof studioApi.creatorStatus>>;
-type MediaKind = 'avatar' | 'banner';
 
 interface ProfileForm {
   displayName: string;
@@ -107,15 +110,13 @@ interface ProfileForm {
   ethnicity: string;
   bodyType: string;
   hairColor: string;
-  privateShows: boolean;
 }
 
-const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
-  unverified: 'Not verified',
-  pending: 'Under review',
-  verified: 'Verified',
-  rejected: 'Verification needs attention',
-};
+const TABS: { id: ProfileTab; label: string }[] = [
+  { id: 'profile', label: 'Profile' },
+  { id: 'videos', label: 'Videos' },
+  { id: 'photos', label: 'Photos' },
+];
 
 function fromStatus(status: CreatorStatus): ProfileForm {
   return {
@@ -131,7 +132,6 @@ function fromStatus(status: CreatorStatus): ProfileForm {
     ethnicity: status.ethnicity ?? '',
     bodyType: status.bodyType ?? '',
     hairColor: status.hairColor ?? '',
-    privateShows: status.privateShows,
   };
 }
 
@@ -156,19 +156,39 @@ function publicProfileUrl(handle: string): string {
   return `${origin.origin}${path}`;
 }
 
+/**
+ * The creator's own profile, laid out the way viewers see it with the edit
+ * affordances sitting on top. Three tabs because the reference splits profile
+ * facts from media, and the counts on the tab labels come from the same media
+ * hook the tabs read — so a number never disagrees with the grid behind it.
+ */
 export function ProfileSettingsPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [tab, setTab] = useState<ProfileTab>('profile');
+  const [editing, setEditing] = useState(false);
+
   const [form, setForm] = useState<ProfileForm | null>(null);
   const [savedForm, setSavedForm] = useState<ProfileForm | null>(null);
   const [profileStatus, setProfileStatus] = useState<CreatorStatus | null>(null);
+  const [show, setShow] = useState<ShowSettings | null>(null);
+  const [rates, setRates] = useState<CreatorRates | null>(null);
+  const [streams, setStreams] = useState<ScheduledStreamDto[]>([]);
   const [tree, setTree] = useState<CategoryNode[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState<MediaKind | null>(null);
+  const [uploading, setUploading] = useState<'avatar' | 'banner' | null>(null);
+  const [goalBusy, setGoalBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  // The creator id keys the media endpoints, so it resolves first and the rest
+  // fan out behind it rather than waiting on it one call at a time.
+  const { data: me, loading: meLoading } = useApi(() => authApi.me());
+  const creatorId = me?.id ?? null;
+  const media = useProfileMedia(creatorId);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,11 +197,15 @@ export function ProfileSettingsPage() {
 
     void (async () => {
       try {
-        const [status, categoryTree] = await Promise.all([
+        const [status, categoryTree, showSettings, rateCard, schedule] = await Promise.all([
           studioApi.creatorStatus(),
           api.get<CategoryNode[]>('/categories/tree'),
+          studioApi.showSettings().catch(() => null),
+          studioApi.rates().catch(() => null),
+          studioApi.schedule().catch(() => [] as ScheduledStreamDto[]),
         ]);
         if (cancelled) return;
+
         const nextForm = fromStatus(status);
         const validSlugs = new Set(
           categoryTree
@@ -189,10 +213,14 @@ export function ProfileSettingsPage() {
             .flatMap((category) => category.subcategories.map((subcategory) => subcategory.slug)),
         );
         nextForm.subcategories = nextForm.subcategories.filter((slug) => validSlugs.has(slug));
+
         setProfileStatus(status);
         setForm(nextForm);
         setSavedForm(nextForm);
         setTree(categoryTree);
+        setShow(showSettings);
+        setRates(rateCard);
+        setStreams(schedule);
       } catch (error) {
         if (!cancelled) {
           setLoadError(
@@ -211,36 +239,30 @@ export function ProfileSettingsPage() {
 
   const dirty = Boolean(form && savedForm && JSON.stringify(form) !== JSON.stringify(savedForm));
 
-  const selectedCategoryLabels = useMemo(() => {
-    if (!form) return [];
-    return form.categories.map(
-      (slug) => tree.find((category) => category.slug === slug)?.name ?? labelFromSlug(slug),
-    );
-  }, [form, tree]);
-
   const availableSubs = useMemo(() => {
     if (!form) return [];
     const selected = new Set(form.categories);
     return tree.filter((category) => selected.has(category.slug));
   }, [form, tree]);
 
-  const completionItems = useMemo(() => {
-    if (!form) return [];
-    return [
-      { label: 'Profile photo', complete: Boolean(form.avatarUrl) },
-      { label: 'Display name', complete: Boolean(form.displayName.trim()) },
-      { label: 'Short bio', complete: Boolean(form.bio.trim()) },
-      { label: 'Category', complete: form.categories.length > 0 },
-      { label: 'Location', complete: Boolean(form.country) },
-      { label: 'Language', complete: form.languages.length > 0 },
+  const completion = useMemo(() => {
+    if (!form) return { done: 0, total: 0, percent: 0 };
+    const items = [
+      Boolean(form.avatarUrl),
+      Boolean(form.bannerUrl),
+      Boolean(form.displayName.trim()),
+      Boolean(form.bio.trim()),
+      form.categories.length > 0,
+      Boolean(form.country),
+      form.languages.length > 0,
+      form.subcategories.length > 0,
     ];
+    const done = items.filter(Boolean).length;
+    return { done, total: items.length, percent: Math.round((done / items.length) * 100) };
   }, [form]);
 
-  const completedCount = completionItems.filter((item) => item.complete).length;
-  const completionPercent = completionItems.length
-    ? Math.round((completedCount / completionItems.length) * 100)
-    : 0;
   const handle = profileStatus?.handle ?? '';
+  const verified: VerificationStatus = profileStatus?.verificationStatus ?? 'unverified';
 
   function patch(update: Partial<ProfileForm>) {
     setForm((current) => (current ? { ...current, ...update } : current));
@@ -263,23 +285,20 @@ export function ProfileSettingsPage() {
 
   function toggleSubcategory(categorySlug: string, subcategorySlug: string) {
     if (!form) return;
-    const categories = form.categories.includes(categorySlug)
-      ? form.categories
-      : [...form.categories, categorySlug];
     patch({
-      categories,
+      categories: form.categories.includes(categorySlug)
+        ? form.categories
+        : [...form.categories, categorySlug],
       subcategories: toggleValue(form.subcategories, subcategorySlug),
     });
   }
 
-  async function onMediaUpload(kind: MediaKind, files: FileList) {
-    const file = files[0];
-    if (!file || !form) return;
+  async function onMediaUpload(kind: 'avatar' | 'banner', file: File) {
+    if (!form) return;
     if (!file.type.startsWith('image/')) {
       setSaveError('Choose a valid image file.');
       return;
     }
-
     setUploading(kind);
     setSaveError(null);
     try {
@@ -292,8 +311,7 @@ export function ProfileSettingsPage() {
     }
   }
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function saveProfile() {
     if (!form) return;
 
     const normalized: ProfileForm = {
@@ -301,7 +319,6 @@ export function ProfileSettingsPage() {
       displayName: form.displayName.trim(),
       bio: form.bio.trim(),
     };
-
     if (!normalized.displayName) {
       setSaveError('Add a display name before saving.');
       return;
@@ -317,6 +334,7 @@ export function ProfileSettingsPage() {
       });
       setForm(normalized);
       setSavedForm(normalized);
+      setEditing(false);
       toast('Profile saved.', 'success');
     } catch (error) {
       setSaveError(
@@ -327,10 +345,38 @@ export function ProfileSettingsPage() {
     }
   }
 
-  if (loading) {
+  async function patchShow(update: Partial<ShowSettings>, message: string) {
+    setGoalBusy(true);
+    try {
+      const next = await studioApi.updateShowSettings(update);
+      setShow(next);
+      toast(message, 'success');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not save.', 'error');
+    } finally {
+      setGoalBusy(false);
+    }
+  }
+
+  async function shareProfile() {
+    if (!handle) return;
+    try {
+      await navigator.clipboard.writeText(publicProfileUrl(handle));
+      toast('Profile link copied.', 'success');
+    } catch {
+      toast('Could not copy the profile link.', 'error');
+    }
+  }
+
+  const upcomingStreams = streams.filter(
+    (stream) =>
+      stream.status === 'scheduled' && new Date(stream.scheduledAt).getTime() > Date.now(),
+  );
+
+  if (loading || meLoading) {
     return (
       <div className="studio-page studio-profile-page">
-        <Skeleton height={560} />
+        <Skeleton height={520} />
       </div>
     );
   }
@@ -347,439 +393,424 @@ export function ProfileSettingsPage() {
     );
   }
 
+  const privateShowsOn = show?.privateShows ?? false;
+  const upcoming = upcomingStreams.length;
+
   return (
     <div className="studio-page studio-profile-page">
-      <header className="studio-profile-header">
-        <div className="studio-profile-header__copy">
-          <button type="button" className="studio-profile-back" onClick={() => navigate('/')}>
-            <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
-            <span>Back to studio</span>
-          </button>
-          <p className="studio-kicker">Creator profile</p>
-          <h1>Make your first impression feel like you.</h1>
-          <p>
-            Keep the public essentials clear. Optional details and availability stay tucked away
-            until you need them.
-          </p>
-        </div>
-        <div className="studio-profile-header__actions">
-          <span
-            className={`studio-profile-save-state${dirty ? ' is-dirty' : ''}`}
-            aria-live="polite"
-          >
-            <i aria-hidden="true" />
-            {dirty ? 'Unsaved changes' : 'Everything is saved'}
-          </span>
-          <Button
-            type="submit"
-            form="creator-profile-form"
-            disabled={!dirty || uploading !== null}
-            loading={saving}
-          >
-            Save changes
-          </Button>
-        </div>
-      </header>
+      <button type="button" className="studio-profile-back" onClick={() => navigate('/')}>
+        <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+        <span>Back to studio</span>
+      </button>
 
-      <div className="studio-profile-layout">
-        <form id="creator-profile-form" className="studio-profile-form" onSubmit={onSubmit}>
-          {saveError ? (
-            <p className="studio-profile-error" role="alert">
-              {saveError}
-            </p>
-          ) : null}
+      <ProfileHero
+        displayName={form.displayName}
+        handle={handle}
+        avatarUrl={form.avatarUrl}
+        bannerUrl={form.bannerUrl}
+        verified={verified === 'verified'}
+        ageGroup={form.ageGroup}
+        country={form.country}
+        languages={form.languages}
+        busy={uploading === 'banner'}
+        onBannerUpload={(file) => void onMediaUpload('banner', file)}
+        onShare={() => void shareProfile()}
+      />
 
-          <section className="studio-profile-card">
-            <div className="studio-profile-card__heading">
-              <div>
-                <p>Identity</p>
-                <h2>Your profile, at a glance</h2>
-              </div>
-              <span className="studio-profile-card__icon">
-                <UserRound size={18} strokeWidth={1.7} aria-hidden="true" />
-              </span>
-            </div>
-            <div className="studio-profile-card__body">
-              <div className="studio-profile-media-grid">
-                <div className="studio-profile-media-item">
-                  <div className="studio-profile-avatar-edit">
-                    {form.avatarUrl ? (
-                      <img src={mediaUrl(form.avatarUrl)} alt="Current profile photo" />
-                    ) : (
-                      <UserRound size={28} strokeWidth={1.5} aria-hidden="true" />
-                    )}
-                  </div>
-                  <div className="studio-profile-media-item__copy">
-                    <strong>Profile photo</strong>
-                    <span>Your clearest, most recent photo.</span>
-                    <label className="studio-profile-upload">
-                      <Camera size={14} strokeWidth={1.8} aria-hidden="true" />
-                      <span>
-                        {uploading === 'avatar'
-                          ? 'Uploading…'
-                          : form.avatarUrl
-                            ? 'Change photo'
-                            : 'Add photo'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploading !== null}
-                        onChange={(event) => {
-                          if (event.target.files) void onMediaUpload('avatar', event.target.files);
-                          event.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="studio-profile-media-item">
-                  <div className="studio-profile-banner-edit">
-                    {form.bannerUrl ? (
-                      <img src={mediaUrl(form.bannerUrl)} alt="Current profile cover" />
-                    ) : (
-                      <Camera size={25} strokeWidth={1.5} aria-hidden="true" />
-                    )}
-                  </div>
-                  <div className="studio-profile-media-item__copy">
-                    <strong>Cover image</strong>
-                    <span>A wide image gives your profile more room to breathe.</span>
-                    <label className="studio-profile-upload">
-                      <Camera size={14} strokeWidth={1.8} aria-hidden="true" />
-                      <span>
-                        {uploading === 'banner'
-                          ? 'Uploading…'
-                          : form.bannerUrl
-                            ? 'Change cover'
-                            : 'Add cover'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploading !== null}
-                        onChange={(event) => {
-                          if (event.target.files) void onMediaUpload('banner', event.target.files);
-                          event.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="studio-profile-field-grid studio-profile-field-grid--two">
-                <Input
-                  label="Display name"
-                  value={form.displayName}
-                  maxLength={60}
-                  required
-                  onChange={(event) => patch({ displayName: event.target.value })}
-                />
-                <Input
-                  label="Profile handle"
-                  value={handle ? `@${handle}` : ''}
-                  readOnly
-                  hint="This is your permanent public address."
-                  onChange={() => undefined}
-                />
-              </div>
-
-              <div className="studio-profile-field">
-                <div className="studio-profile-field__label-row">
-                  <label className="fl-label" htmlFor="creator-profile-bio">
-                    Bio
-                  </label>
-                  <span>{form.bio.length}/500</span>
-                </div>
-                <textarea
-                  id="creator-profile-bio"
-                  className="fl-input studio-profile-textarea"
-                  value={form.bio}
-                  maxLength={500}
-                  rows={4}
-                  placeholder="Tell viewers what makes your room worth staying for."
-                  onChange={(event) => patch({ bio: event.target.value })}
-                />
-                <span className="fl-hint">Keep it specific and conversational.</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="studio-profile-card">
-            <div className="studio-profile-card__heading">
-              <div>
-                <p>Discovery</p>
-                <h2>Help the right viewers find you</h2>
-              </div>
-              <span className="studio-profile-card__icon">
-                <MapPin size={18} strokeWidth={1.7} aria-hidden="true" />
-              </span>
-            </div>
-            <div className="studio-profile-card__body">
-              <div className="studio-profile-field-grid studio-profile-field-grid--two">
-                <Select
-                  label="Country"
-                  value={form.country}
-                  options={[{ value: '', label: 'Select country' }, ...COUNTRY_OPTIONS]}
-                  onChange={(event) => patch({ country: event.target.value })}
-                />
-                <div className="studio-profile-field">
-                  <span className="fl-label">Languages</span>
-                  <div
-                    className="studio-profile-choices studio-profile-choices--compact"
-                    role="group"
-                    aria-label="Languages"
-                  >
-                    {LANGUAGE_OPTIONS.map((language) => (
-                      <button
-                        key={language.value}
-                        type="button"
-                        className={`studio-profile-choice${form.languages.includes(language.value) ? ' is-active' : ''}`}
-                        aria-pressed={form.languages.includes(language.value)}
-                        onClick={() =>
-                          patch({ languages: toggleValue(form.languages, language.value) })
-                        }
-                      >
-                        {language.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="studio-profile-field">
-                <span className="fl-label">Categories</span>
-                <div className="studio-profile-choices" role="group" aria-label="Categories">
-                  {tree.map((category) => (
-                    <button
-                      key={category.slug}
-                      type="button"
-                      className={`studio-profile-choice${form.categories.includes(category.slug) ? ' is-active' : ''}`}
-                      aria-pressed={form.categories.includes(category.slug)}
-                      onClick={() => toggleCategory(category.slug)}
-                    >
-                      <span>{category.name}</span>
-                      {form.categories.includes(category.slug) ? (
-                        <Check size={14} strokeWidth={2} aria-hidden="true" />
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
-                {form.categories.length === 0 ? (
-                  <span className="fl-hint">Choose at least one category.</span>
-                ) : null}
-              </div>
-
-              {availableSubs.length > 0 ? (
-                <div className="studio-profile-subcategories">
-                  {availableSubs.map((category) => (
-                    <div key={category.slug} className="studio-profile-field">
-                      <span className="fl-label">{category.name}</span>
-                      <div
-                        className="studio-profile-choices studio-profile-choices--compact"
-                        role="group"
-                        aria-label={`${category.name} subcategories`}
-                      >
-                        {category.subcategories.map((subcategory) => (
-                          <button
-                            key={subcategory.slug}
-                            type="button"
-                            className={`studio-profile-choice${form.subcategories.includes(subcategory.slug) ? ' is-active' : ''}`}
-                            aria-pressed={form.subcategories.includes(subcategory.slug)}
-                            onClick={() => toggleSubcategory(category.slug, subcategory.slug)}
-                          >
-                            {subcategory.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+      <div className="studio-profile-tabs">
+        <div className="studio-profile-tabs__list" role="tablist" aria-label="Profile sections">
+          {TABS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`profile-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls="profile-tabpanel"
+              tabIndex={tab === id ? 0 : -1}
+              className="studio-profile-tabs__tab"
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                if (delta === 0) return;
+                event.preventDefault();
+                const index = TABS.findIndex((t) => t.id === tab);
+                const next = TABS[(index + delta + TABS.length) % TABS.length];
+                if (!next) return;
+                setTab(next.id);
+                document.getElementById(`profile-tab-${next.id}`)?.focus();
+              }}
+            >
+              {label}
+              {id !== 'profile' ? (
+                <span className="studio-profile-tabs__count">
+                  {id === 'videos' ? media.videos.length : media.photos.length}
+                </span>
               ) : null}
-            </div>
-          </section>
-
-          <section className="studio-profile-card studio-profile-availability">
-            <div className="studio-profile-card__heading">
-              <div>
-                <p>Availability</p>
-                <h2>Private show requests</h2>
-              </div>
-              <span className="studio-profile-card__icon">
-                <Camera size={18} strokeWidth={1.7} aria-hidden="true" />
-              </span>
-            </div>
-            <div className="studio-profile-toggle-row">
-              <div>
-                <strong>{form.privateShows ? 'Open to requests' : 'Requests are paused'}</strong>
-                <span>
-                  {form.privateShows
-                    ? 'Viewers can ask to book a private show.'
-                    : 'Turn this on whenever you are ready to receive requests.'}
-                </span>
-              </div>
-              <Toggle
-                checked={form.privateShows}
-                onChange={(checked) => patch({ privateShows: checked })}
-                label="Accept private show requests"
-              />
-            </div>
-          </section>
-
-          <details className="studio-profile-card studio-profile-details">
-            <summary>
-              <span className="studio-profile-details__label">
-                <span className="studio-profile-card__icon">
-                  <LockKeyhole size={17} strokeWidth={1.7} aria-hidden="true" />
-                </span>
-                <span>
-                  <strong>Additional details</strong>
-                  <small>Optional profile information</small>
-                </span>
-              </span>
-              <ChevronDown
-                className="studio-profile-details__chevron"
-                size={18}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </summary>
-            <div className="studio-profile-card__body">
-              <p className="studio-profile-details__intro">
-                Only add details you are comfortable sharing on your public profile.
-              </p>
-              <div className="studio-profile-field-grid studio-profile-field-grid--two">
-                <Select
-                  label="Age range"
-                  value={form.ageGroup}
-                  options={[{ value: '', label: 'Prefer not to say' }, ...AGE_GROUP_OPTIONS]}
-                  onChange={(event) => patch({ ageGroup: event.target.value })}
-                />
-                <Select
-                  label="Ethnicity"
-                  value={form.ethnicity}
-                  options={[{ value: '', label: 'Prefer not to say' }, ...ETHNICITY_OPTIONS]}
-                  onChange={(event) => patch({ ethnicity: event.target.value })}
-                />
-                <Select
-                  label="Body type"
-                  value={form.bodyType}
-                  options={[{ value: '', label: 'Prefer not to say' }, ...BODY_TYPE_OPTIONS]}
-                  onChange={(event) => patch({ bodyType: event.target.value })}
-                />
-                <Select
-                  label="Hair color"
-                  value={form.hairColor}
-                  options={[{ value: '', label: 'Prefer not to say' }, ...HAIR_COLOR_OPTIONS]}
-                  onChange={(event) => patch({ hairColor: event.target.value })}
-                />
-              </div>
-            </div>
-          </details>
-        </form>
-
-        <aside className="studio-profile-aside">
-          <section className="studio-profile-preview-card">
-            <div className="studio-profile-preview-card__heading">
-              <div>
-                <p>Public preview</p>
-                <h2>What viewers will see</h2>
-              </div>
-              <span
-                className={`studio-profile-verification studio-profile-verification--${profileStatus?.verificationStatus ?? 'unverified'}`}
-              >
-                <ShieldCheck size={13} strokeWidth={1.9} aria-hidden="true" />
-                {VERIFICATION_LABELS[profileStatus?.verificationStatus ?? 'unverified']}
-              </span>
-            </div>
-
-            <div className="studio-public-preview">
-              <div className="studio-public-preview__cover">
-                {form.bannerUrl ? (
-                  <img src={mediaUrl(form.bannerUrl)} alt="" />
-                ) : (
-                  <div className="studio-public-preview__cover-empty">
-                    <Camera size={22} strokeWidth={1.5} aria-hidden="true" />
-                  </div>
-                )}
-              </div>
-              <div className="studio-public-preview__avatar">
-                {form.avatarUrl ? (
-                  <img src={mediaUrl(form.avatarUrl)} alt="" />
-                ) : (
-                  <span>{(form.displayName || 'C').slice(0, 1).toUpperCase()}</span>
-                )}
-              </div>
-              <div className="studio-public-preview__body">
-                <strong>{form.displayName || 'Your display name'}</strong>
-                <span>{handle ? `@${handle}` : '@yourhandle'}</span>
-                <p>{form.bio || 'Your short bio will appear here.'}</p>
-                {selectedCategoryLabels.length > 0 ? (
-                  <div className="studio-public-preview__tags">
-                    {selectedCategoryLabels.slice(0, 3).map((label) => (
-                      <span key={label}>{label}</span>
-                    ))}
-                    {selectedCategoryLabels.length > 3 ? (
-                      <span>+{selectedCategoryLabels.length - 3}</span>
-                    ) : null}
-                  </div>
-                ) : null}
-                <div className="studio-public-preview__meta">
-                  <span>
-                    <MapPin size={13} strokeWidth={1.8} aria-hidden="true" />{' '}
-                    {form.country || 'Add location'}
-                  </span>
-                  <span>{form.languages.slice(0, 2).join(', ') || 'Add languages'}</span>
-                </div>
-              </div>
-            </div>
-
-            {handle ? (
-              <a
-                className="studio-profile-preview-link"
-                href={publicProfileUrl(handle)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                View public profile
-                <ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" />
-              </a>
-            ) : null}
-          </section>
-
-          <section className="studio-profile-readiness">
-            <div className="studio-profile-readiness__heading">
-              <div>
-                <p>Profile readiness</p>
-                <h2>{completionPercent}% complete</h2>
-              </div>
-              <strong>
-                {completedCount}/{completionItems.length}
-              </strong>
-            </div>
-            <div className="studio-profile-progress" aria-label={`${completionPercent}% complete`}>
-              <span style={{ width: `${completionPercent}%` }} />
-            </div>
-            <div className="studio-profile-check-list">
-              {completionItems.map((item) => (
-                <div key={item.label} className={item.complete ? 'is-complete' : ''}>
-                  <span>
-                    {item.complete ? (
-                      <Check size={12} strokeWidth={2.2} aria-hidden="true" />
-                    ) : null}
-                  </span>
-                  <strong>{item.label}</strong>
-                </div>
-              ))}
-            </div>
-          </section>
-        </aside>
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="studio-profile-mobile-save">
-        <div aria-live="polite">
-          <strong>{dirty ? 'Unsaved changes' : 'Profile saved'}</strong>
+      <div id="profile-tabpanel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
+        {tab === 'profile' ? (
+          <div className="studio-profile-layout">
+            <div className="studio-profile-main">
+              <ProfileInfoPanel
+                country={form.country}
+                languages={form.languages}
+                ageGroup={form.ageGroup}
+                bodyType={form.bodyType}
+                ethnicity={form.ethnicity}
+                hairColor={form.hairColor}
+                interestedIn={show?.publicActivities ?? []}
+                specifics={show?.privateActivities ?? []}
+                interests={form.subcategories.map(
+                  (slug) =>
+                    tree
+                      .flatMap((category) => category.subcategories)
+                      .find((subcategory) => subcategory.slug === slug)?.name ??
+                    labelFromSlug(slug),
+                )}
+                completion={completion}
+                editing={editing}
+                onToggleEdit={() => setEditing((value) => !value)}
+                onChooseInterests={() => setEditing(true)}
+              />
+
+              {editing ? (
+                <form
+                  id="creator-profile-fields"
+                  className="studio-profile-panel"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveProfile();
+                  }}
+                >
+                  <div className="studio-profile-panel__head studio-profile-panel__head--bordered">
+                    <div>
+                      <h2 className="studio-profile-panel__title">Edit my information</h2>
+                      <p className="studio-profile-panel__note">
+                        Changes go live when you save. Everything else on this page updates on its
+                        own.
+                      </p>
+                    </div>
+                    {saveError ? (
+                      <span className="studio-profile-error" role="alert">
+                        {saveError}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="studio-profile-panel__body">
+                    <div className="studio-profile-fields">
+                      <div className="studio-profile-fields__two">
+                        <Input
+                          label="Display name"
+                          value={form.displayName}
+                          maxLength={60}
+                          required
+                          onChange={(event) => patch({ displayName: event.target.value })}
+                        />
+                        <Input
+                          label="Profile handle"
+                          value={handle ? `@${handle}` : ''}
+                          readOnly
+                          hint="This is your permanent public address."
+                          onChange={() => undefined}
+                        />
+                      </div>
+
+                      <div className="studio-profile-avatar-row">
+                        <div className="studio-profile-avatar-edit">
+                          {form.avatarUrl ? (
+                            <img src={mediaUrl(form.avatarUrl)} alt="Current profile photo" />
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          className="studio-profile-chip studio-profile-chip--add"
+                          disabled={uploading !== null}
+                          onClick={() => document.getElementById('studio-avatar-input')?.click()}
+                        >
+                          {uploading === 'avatar'
+                            ? 'Uploading…'
+                            : form.avatarUrl
+                              ? 'Change profile photo'
+                              : 'Add profile photo'}
+                        </button>
+                        <input
+                          id="studio-avatar-input"
+                          type="file"
+                          accept="image/*"
+                          className="studio-profile-upload-input"
+                          aria-label="Profile photo"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) void onMediaUpload('avatar', file);
+                            event.target.value = '';
+                          }}
+                        />
+                      </div>
+
+                      <div className="studio-profile-field">
+                        <div className="studio-profile-field__label-row">
+                          <label className="fl-label" htmlFor="creator-profile-bio">
+                            Bio
+                          </label>
+                          <span>{form.bio.length}/500</span>
+                        </div>
+                        <textarea
+                          id="creator-profile-bio"
+                          className="studio-profile-textarea"
+                          value={form.bio}
+                          maxLength={500}
+                          rows={4}
+                          placeholder="Tell viewers what makes your room worth staying for."
+                          onChange={(event) => patch({ bio: event.target.value })}
+                        />
+                      </div>
+
+                      <div className="studio-profile-fields__two">
+                        <Select
+                          label="Country"
+                          value={form.country}
+                          options={[{ value: '', label: 'Select country' }, ...COUNTRY_OPTIONS]}
+                          onChange={(event) => patch({ country: event.target.value })}
+                        />
+                        <div className="studio-profile-field">
+                          <span className="fl-label">Languages</span>
+                          <div
+                            className="studio-profile-choices studio-profile-choices--compact"
+                            role="group"
+                            aria-label="Languages"
+                          >
+                            {LANGUAGE_OPTIONS.map((language) => (
+                              <button
+                                key={language.value}
+                                type="button"
+                                className={`studio-profile-choice${form.languages.includes(language.value) ? ' is-active' : ''}`}
+                                aria-pressed={form.languages.includes(language.value)}
+                                onClick={() =>
+                                  patch({ languages: toggleValue(form.languages, language.value) })
+                                }
+                              >
+                                {language.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="studio-profile-field">
+                        <span className="fl-label">Categories</span>
+                        <div
+                          className="studio-profile-choices"
+                          role="group"
+                          aria-label="Categories"
+                        >
+                          {tree.map((category) => (
+                            <button
+                              key={category.slug}
+                              type="button"
+                              className={`studio-profile-choice${form.categories.includes(category.slug) ? ' is-active' : ''}`}
+                              aria-pressed={form.categories.includes(category.slug)}
+                              onClick={() => toggleCategory(category.slug)}
+                            >
+                              <span>{category.name}</span>
+                              {form.categories.includes(category.slug) ? (
+                                <Check size={14} strokeWidth={2} aria-hidden="true" />
+                              ) : null}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {availableSubs.map((category) => (
+                        <div key={category.slug} className="studio-profile-field">
+                          <span className="fl-label">{category.name}</span>
+                          <div
+                            className="studio-profile-choices studio-profile-choices--compact"
+                            role="group"
+                            aria-label={`${category.name} subcategories`}
+                          >
+                            {category.subcategories.map((subcategory) => (
+                              <button
+                                key={subcategory.slug}
+                                type="button"
+                                className={`studio-profile-choice${form.subcategories.includes(subcategory.slug) ? ' is-active' : ''}`}
+                                aria-pressed={form.subcategories.includes(subcategory.slug)}
+                                onClick={() => toggleSubcategory(category.slug, subcategory.slug)}
+                              >
+                                {subcategory.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+
+                      <details className="studio-profile-details">
+                        <summary>
+                          <span className="studio-profile-details__label">
+                            <strong>Additional details</strong>
+                            <small>Only add what you are comfortable showing publicly.</small>
+                          </span>
+                          <ChevronDown
+                            className="studio-profile-details__chevron"
+                            size={17}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                        </summary>
+                        <div className="studio-profile-details__body">
+                          <div className="studio-profile-fields__two">
+                            <Select
+                              label="Age range"
+                              value={form.ageGroup}
+                              options={[
+                                { value: '', label: 'Prefer not to say' },
+                                ...AGE_GROUP_OPTIONS,
+                              ]}
+                              onChange={(event) => patch({ ageGroup: event.target.value })}
+                            />
+                            <Select
+                              label="Ethnicity"
+                              value={form.ethnicity}
+                              options={[
+                                { value: '', label: 'Prefer not to say' },
+                                ...ETHNICITY_OPTIONS,
+                              ]}
+                              onChange={(event) => patch({ ethnicity: event.target.value })}
+                            />
+                            <Select
+                              label="Body type"
+                              value={form.bodyType}
+                              options={[
+                                { value: '', label: 'Prefer not to say' },
+                                ...BODY_TYPE_OPTIONS,
+                              ]}
+                              onChange={(event) => patch({ bodyType: event.target.value })}
+                            />
+                            <Select
+                              label="Hair color"
+                              value={form.hairColor}
+                              options={[
+                                { value: '', label: 'Prefer not to say' },
+                                ...HAIR_COLOR_OPTIONS,
+                              ]}
+                              onChange={(event) => patch({ hairColor: event.target.value })}
+                            />
+                          </div>
+                        </div>
+                      </details>
+
+                      <div className="studio-profile-panel__actions">
+                        <Button
+                          type="submit"
+                          disabled={!dirty || uploading !== null}
+                          loading={saving}
+                        >
+                          Save changes
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={saving}
+                          onClick={() => {
+                            setForm(savedForm);
+                            setSaveError(null);
+                            setEditing(false);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </form>
+              ) : null}
+
+              <PrivateShowsPanel
+                enabled={privateShowsOn}
+                ratePerMinTokens={rates?.privateRatePerMinTokens ?? 0}
+                busy={goalBusy}
+                onToggle={(next) =>
+                  void patchShow(
+                    { privateShows: next },
+                    next ? 'Private shows are open.' : 'Private shows are paused.',
+                  )
+                }
+              />
+
+              <EpicGoalPanel
+                label={show?.showGoalLabel ?? ''}
+                tokens={show?.showGoalTokens ?? 0}
+                busy={goalBusy}
+                onPublish={async (goalLabel, goalTokens) => {
+                  await patchShow(
+                    { showGoalLabel: goalLabel || null, showGoalTokens: goalTokens },
+                    goalTokens > 0 ? 'Goal published.' : 'Goal cleared.',
+                  );
+                }}
+              />
+
+              <BroadcastSchedulePanel
+                streams={streams}
+                upcoming={upcoming}
+                onManage={() => navigate('/?tab=feed')}
+              />
+
+              <CustomPanelsPanel
+                onAdd={() => toast('Custom panels are not available yet.', 'info')}
+              />
+            </div>
+
+            <aside className="studio-profile-rail">
+              <MediaRail
+                albums={media.albums}
+                photos={media.photos}
+                busy={media.busy}
+                onUploadVideo={media.addVideo}
+                onCreateAlbum={media.addAlbum}
+                onManage={() => navigate('/?tab=content')}
+              />
+              <FlirtingModePanel onLearnMore={() => navigate('/?tab=controls')} />
+            </aside>
+          </div>
+        ) : null}
+
+        {tab === 'videos' ? (
+          <div className="studio-profile-layout">
+            <div className="studio-profile-main">
+              <VideosTab
+                videos={media.videos}
+                loading={media.loading}
+                busy={media.busy}
+                onUpload={media.addVideo}
+                onRemove={media.removeVideo}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {tab === 'photos' ? (
+          <div className="studio-profile-layout">
+            <div className="studio-profile-main">
+              <PhotosTab
+                photos={media.photos}
+                loading={media.loading}
+                busy={media.busy}
+                onUpload={media.addPhotos}
+                onRemove={media.removePhoto}
+              />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="studio-profile-save">
+        <div className="studio-profile-save__copy" aria-live="polite">
+          <strong>{dirty ? 'Unsaved changes' : 'Everything is saved'}</strong>
           <span>
             {uploading
               ? 'Finishing image upload…'
@@ -788,14 +819,15 @@ export function ProfileSettingsPage() {
                 : 'Your public profile is up to date.'}
           </span>
         </div>
-        <Button
-          type="submit"
-          form="creator-profile-form"
-          disabled={!dirty || uploading !== null}
-          loading={saving}
-        >
-          Save
-        </Button>
+        {editing ? (
+          <Button
+            onClick={() => void saveProfile()}
+            disabled={!dirty || uploading !== null}
+            loading={saving}
+          >
+            Save changes
+          </Button>
+        ) : null}
       </div>
     </div>
   );

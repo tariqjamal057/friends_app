@@ -229,6 +229,58 @@ enum CallBookingStatus {
   refunded
 }
 
+// --- Creator feed (studio "My Show Settings" → Feed) ---
+enum FeedMediaType {
+  photo
+  video
+}
+
+enum FeedAudience {
+  public
+  followers
+  fan_club
+  paid
+}
+
+// --- Referral program ---
+enum ReferralStatus {
+  signed_up
+  verifying
+  live
+}
+
+// --- Studio extensions (bots) ---
+enum BotKey {
+  welcome
+  wheel
+  reaction
+  tips
+  announcement
+  chat_guard
+}
+
+// Who a welcome-bot rule speaks to. Membership-backed tiers are resolved
+// from the viewer's state at join time; the rest are plain segments.
+enum BotAudience {
+  ultimates
+  fan_club
+  knights
+  token_holders
+  guests
+  no_tokens
+  moderators
+  followers
+}
+
+// --- Show controls ---
+// Who is allowed to type in a creator's public room.
+enum ChatAudienceMode {
+  verified_users
+  everyone
+  followers
+  fan_club
+}
+
 model User {
   id               String     @id @default(uuid())
   email            String?    @unique
@@ -365,14 +417,43 @@ model CreatorProfile {
   onboardingCompleted  Boolean            @default(false)
   idDocumentUrl        String?
   idDocumentUploadedAt DateTime?
-  privateShows         Boolean            @default(false)
-  popular              Boolean            @default(false)
+  privateShows          Boolean            @default(false)
+  popular               Boolean            @default(false)
   verificationStatus   VerificationStatus @default(unverified)
   presence             CreatorStatus      @default(offline)
   isAvailable          Boolean            @default(false)
   wordFilters          String[]           @default([])
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+
+  // --- My Show Settings (studio settings console) ---
+  // Everything below is tuned between shows and reads as the "what my show
+  // is" surface: what you do in it, what it costs, who can talk, and the
+  // goal bar you point viewers at. The public/private activity lists reuse
+  // `interestedIn` / `specifics`, which the onboarding wizard already fills.
+  offlineStatus          String?
+  coverImageUrl          String?
+  teaserVideoUrl         String?
+  personalOffersEnabled  Boolean           @default(false)
+  personalOfferDiscount  Int               @default(30)
+  personalOffersShown    Int               @default(0)
+  personalOffersActive   Int               @default(0)
+  todayTopic             String?
+  showGoalLabel          String?
+  showGoalTokens         Int               @default(0)
+  xAutopost              Boolean           @default(false)
+  recordPublic           Boolean           @default(true)
+  recordPrivate          Boolean           @default(false)
+  recordPricePerMinToken Int               @default(8)
+  whoCanChat             ChatAudienceMode  @default(verified_users)
+  kingOfRoomTokens       Int               @default(500)
+  interactiveToyProvider String?
+
+  feedPosts  CreatorFeedPost[]
+  bots       CreatorBot[]
+  referrals  Referral[]        @relation("referrerReferrals")
+  referredBy Referral[]        @relation("refereeReferral")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("creator_profiles")
 }
@@ -441,6 +522,84 @@ model CreatorVideo {
 
   @@index([creatorId])
   @@map("creator_videos")
+}
+
+/// A post on the creator's feed — separate from the profile media library
+/// (`CreatorVideo` / `CreatorPhoto`), which is unlisted VOD content. Feed
+/// posts carry a caption, an audience gate and optional pay-to-unlock price.
+model CreatorFeedPost {
+  id            String       @id @default(uuid())
+  creatorId     String
+  creator       CreatorProfile @relation(fields: [creatorId], references: [userId], onDelete: Cascade)
+  mediaUrl      String
+  mediaType     FeedMediaType @default(photo)
+  caption       String?
+  audience      FeedAudience  @default(public)
+  /// Unlock price in tokens; only meaningful when audience = paid.
+  priceTokens   Int          @default(0)
+  scheduledFor  DateTime?
+  viewCount     Int          @default(0)
+  likeCount     Int          @default(0)
+  publishedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([creatorId, createdAt])
+  @@index([audience])
+  @@map("creator_feed_posts")
+}
+
+/// A studio extension (bot). `config` holds the per-bot JSON settings; bots
+/// that need ordered, audience-targeted messages (the welcome bot) use
+/// `BotRule` rows instead.
+model CreatorBot {
+  id        String   @id @default(uuid())
+  creatorId String
+  creator   CreatorProfile @relation(fields: [creatorId], references: [userId], onDelete: Cascade)
+  key       BotKey
+  enabled   Boolean  @default(false)
+  config    String?
+  rules     BotRule[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([creatorId, key])
+  @@map("creator_bots")
+}
+
+/// One welcome-bot rule: which audiences it speaks to, and what it says.
+model BotRule {
+  id        String   @id @default(uuid())
+  botId     String
+  bot       CreatorBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  position  Int
+  audiences BotAudience[]
+  message   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([botId, position])
+  @@map("bot_rules")
+}
+
+/// A creator referred by another creator. The reward unlocks when the
+/// referred creator completes verification and goes live for the first time.
+model Referral {
+  id           String   @id @default(uuid())
+  referrerId   String
+  referrer     CreatorProfile @relation("referrerReferrals", fields: [referrerId], references: [userId], onDelete: Cascade)
+  refereeId    String
+  referee      CreatorProfile @relation("refereeReferral", fields: [refereeId], references: [userId], onDelete: Cascade)
+  status       ReferralStatus @default(signed_up)
+  tokensEarned Int      @default(0)
+  wentLiveAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([referrerId, refereeId])
+  @@index([referrerId, status])
+  @@index([refereeId])
+  @@map("referrals")
 }
 
 model Follow {

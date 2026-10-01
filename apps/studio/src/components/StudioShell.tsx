@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Radio, RotateCcw, UserRound } from 'lucide-react';
-import { ThemeToggle, useToast } from '@friend-live/ui';
+import { Bell, LogOut, Radio, RotateCcw, Square, UserRound } from 'lucide-react';
+import { Button, ThemeToggle, useToast } from '@friend-live/ui';
 import { useAuth } from '../auth/AuthContext';
 import { useSocket } from '../lib/useSocket';
 import { useGoLive } from '../lib/useGoLive';
 import { useApi } from '../lib/useApi';
 import { studioApi } from '../api/resources';
+import { useBroadcast } from '../broadcast/BroadcastContext';
+
+function formatElapsed(from: string | null): string {
+  if (!from) return '00:00';
+  const total = Math.max(0, Math.floor((Date.now() - new Date(from).getTime()) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
 
 export function StudioShell() {
   const { logout } = useAuth();
@@ -16,8 +27,28 @@ export function StudioShell() {
   const { toast } = useToast();
   const { goLive, starting } = useGoLive();
   const { data: overview, setData: setOverview } = useApi(() => studioApi.overview());
+  const { activeRoomId, stop, state } = useBroadcast();
   const liveRoom = overview?.liveRoom ?? null;
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [elapsed, setElapsed] = useState('00:00');
+
+  // On air: the header carries the running clock and the one control that
+  // must never be hunted for. The clock counts the creator's public room, so
+  // it reads as "how long have I been on air" — which stays true even while
+  // they are inside a private group, and keeps counting when the deck is
+  // scrolled out of view.
+  const onAir = state === 'live' || state === 'paused' || state === 'reconnecting';
+  const startedAt = onAir ? (liveRoom?.startedAt ?? null) : null;
+  useEffect(() => {
+    if (!startedAt) {
+      setElapsed('00:00');
+      return undefined;
+    }
+    setElapsed(formatElapsed(startedAt));
+    const id = setInterval(() => setElapsed(formatElapsed(startedAt)), 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
 
   const toggleAvailability = async () => {
     if (!overview || availabilityBusy) return;
@@ -54,8 +85,33 @@ export function StudioShell() {
     navigate('/login');
   };
 
+  /**
+   * Ends whatever room is actually broadcasting — the public room, or the
+   * private group the creator stepped into. `activeRoomId` is the honest
+   * answer, not the overview's public room, which can differ mid-group.
+   */
+  const endBroadcast = async () => {
+    if (!activeRoomId || ending) return;
+    if (!window.confirm('End your live stream? Your room will close for everyone.')) return;
+    setEnding(true);
+    try {
+      await studioApi.endStream(activeRoomId);
+      try {
+        await stop();
+      } catch {
+        // The server is already ended; local media cleanup should not block.
+      }
+      toast('Broadcast ended.', 'success');
+      navigate('/');
+    } catch (e) {
+      setEnding(false);
+      toast(e instanceof Error ? e.message : 'Could not end broadcast.', 'error');
+    }
+  };
+
   return (
     <div className="studio-shell">
+      <div className="studio-topline" aria-hidden="true" />
       <header className="studio-topbar">
         <button
           type="button"
@@ -64,9 +120,20 @@ export function StudioShell() {
           aria-label="Open creator studio"
         >
           <span className="studio-brand-mark" aria-hidden="true">f</span>
-          <span>creator studio</span>
+          <span className="studio-topbar__name">creator studio</span>
+          <span className="studio-topbar__badge">Creator Studio</span>
         </button>
         <div className="studio-topbar__actions">
+          {onAir ? (
+            <span className="studio-live-pill">
+              <i aria-hidden="true" />
+              {state === 'paused' ? 'PAUSED' : 'LIVE'}
+              {/* The clock drops on narrow screens — the deck carries a
+                  status chip, and the seconds are the least useful part
+                  when there is no room for them. */}
+              <span className="studio-live-pill__clock"> · {elapsed}</span>
+            </span>
+          ) : null}
           <span className="studio-status"><i /> Studio online</span>
           <button
             type="button"
@@ -79,16 +146,23 @@ export function StudioShell() {
             <i aria-hidden="true" />
             <span>{overview?.isAvailable ? 'Online' : 'Offline'}</span>
           </button>
-          <button
-            type="button"
-            className="studio-go-live"
-            onClick={() => void goLive()}
-            disabled={starting}
-            aria-busy={starting || undefined}
-          >
-            {liveRoom ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" /> : <Radio size={14} strokeWidth={2} aria-hidden="true" />}
-            <span>{starting ? 'Going live…' : liveRoom ? 'Return to room' : 'Go live'}</span>
-          </button>
+          {onAir ? (
+            <Button size="sm" onClick={() => void endBroadcast()} loading={ending}>
+              <Square size={12} strokeWidth={2.5} aria-hidden="true" />
+              <span className="fl-button__label">End stream</span>
+            </Button>
+          ) : (
+            <button
+              type="button"
+              className="studio-go-live"
+              onClick={() => void goLive()}
+              disabled={starting}
+              aria-busy={starting || undefined}
+            >
+              {liveRoom ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" /> : <Radio size={14} strokeWidth={2} aria-hidden="true" />}
+              <span>{starting ? 'Going live…' : liveRoom ? 'Return to room' : 'Go live'}</span>
+            </button>
+          )}
           <ThemeToggle includeSystem={false} className="studio-theme-toggle" />
           <button
             type="button"

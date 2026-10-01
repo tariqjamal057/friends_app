@@ -5644,10 +5644,10 @@ video {
   z-index: 1;
 }
 
-/* The three overlay layers of the stage. `stage-top` scrolls internally so
-   an open module panel can never escape the stage on a short viewport. */
+/* The stage's overlay layers. Both are informational — transport belongs to
+   the player, so nothing here duplicates its controls. `stage-top` scrolls
+   internally so an open module panel can never escape the stage. */
 .fl-watch__stage-top,
-.fl-watch__stage-bottom,
 .fl-watch__stage-center {
   position: absolute;
   left: 0;
@@ -5668,15 +5668,6 @@ video {
 
 .fl-watch__stage-top::-webkit-scrollbar {
   display: none;
-}
-
-.fl-watch__stage-bottom {
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--fl-space-2);
-  padding: var(--fl-space-4);
 }
 
 .fl-watch__stage-center {
@@ -5809,6 +5800,13 @@ video {
   font-weight: 800;
   letter-spacing: 0.06em;
   padding: 2px 6px;
+}
+
+/* Anything that is not broadcasting right now. Red is reserved for live —
+   the same reservation the pulsing avatar dot makes. */
+.fl-watch__pill--idle {
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .fl-watch__follow {
@@ -6058,44 +6056,6 @@ video {
 .fl-watch__panel-loading {
   color: var(--fl-watch-dim);
   font-size: var(--fl-font-xs);
-}
-
-/* ---------- Stage transport controls ---------- */
-.fl-watch__play-toggle {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: var(--fl-radius-full);
-  background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(12px);
-  color: #fff;
-  cursor: pointer;
-  transition: background var(--fl-motion-fast);
-}
-
-.fl-watch__play-toggle:hover {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.fl-watch__stage-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid var(--fl-watch-glass-line);
-  border-radius: var(--fl-radius-sm);
-  background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(12px);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.fl-watch__stage-badge--warn {
-  border-color: rgba(217, 126, 6, 0.5);
-  color: var(--fl-accent-400);
 }
 
 /* ---------- Chat column ---------- */
@@ -6924,7 +6884,6 @@ video {
   .fl-watch__gift,
   .fl-watch__chat-tab,
   .fl-watch__module-tab,
-  .fl-watch__stage-badge,
   .fl-watch__line-report {
     min-height: 44px;
   }

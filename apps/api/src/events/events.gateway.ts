@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { OnEvent } from '@nestjs/event-emitter';
 import type { CreatorStatus, MessageKind, ModerationActionType } from '@friend-live/contracts';
 import { MediaService } from '../media/media.service';
+import { BotsService, renderWelcome } from '../bots/bots.service';
 import { ChatService } from '../chat/chat.service';
 import { GiftsService } from '../gifts/gifts.service';
 import { PrismaService } from '../prisma/prisma.module';
@@ -44,6 +45,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly presence: PresenceService,
     private readonly reports: ReportsService,
     private readonly streams: StreamsService,
+    private readonly bots: BotsService,
   ) {}
 
   async handleConnection(client: AuthedSocket) {
@@ -132,6 +134,14 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
           client.emit('chat:pinned', { roomId, message: { ...message, createdAt: message.createdAt.toISOString() } });
         }
       }
+
+      // Welcome bot: greet the joiner in the room's own history, as the
+      // creator, so it reads like something they wrote rather than a system
+      // banner. Runs AFTER the backlog so the greeting is the last line the
+      // viewer sees, and only for real (non chat-only) joiners.
+      if (room?.creatorId && room.creatorId !== client.data.userId) {
+        await this.greetJoiner(client, roomId, room.creatorId, conversation.id);
+      }
     } catch {
       // no conversation for this room — ignore
     }
@@ -152,14 +162,94 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     this.server.to(`room:${roomId}`).emit('stream:viewer-count', { roomId, count: viewerCount });
+
+    // Who is speaking in the room, so a creator's chat can tint bubbles by
+    // role. The joining client gets it in the ack; everyone already in the
+    // room gets it pushed, because a creator's role map would otherwise stay
+    // frozen at the moment they went live and never pick up the viewers who
+    // arrive afterwards.
+    const participants = room?.creatorId
+      ? await this.bots.rolesFor(room.creatorId, roomId, await this.viewerIds(roomId))
+      : {};
+    if (Object.keys(participants).length > 0) {
+      this.server.to(`room:${roomId}`).emit('stream:participants', { roomId, participants });
+    }
+
     return {
       ok: true,
       data: {
         roomStatus: room?.status ?? null,
         creatorStatus,
         viewerCount,
+        participants,
       },
     };
+  }
+
+  /**
+   * Emit the welcome bot's greeting for a joining viewer, if the creator
+   * enabled it and a rule targets them. Best-effort: a bot failure must
+   * never block the join, so every error is swallowed here.
+   */
+  private async greetJoiner(
+    client: AuthedSocket,
+    roomId: string,
+    creatorId: string,
+    conversationId: string,
+  ) {
+    try {
+      const viewerId = client.data.userId;
+      const [follower, membership, participant, balance] = await Promise.all([
+        this.prisma.follow.findUnique({
+          where: { followerId_creatorId: { followerId: viewerId, creatorId } },
+          select: { creatorId: true },
+        }),
+        this.prisma.membership.findFirst({
+          where: { userId: viewerId, plan: { creatorId }, status: 'active' },
+          select: { plan: { select: { name: true } } },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.roomParticipant.findUnique({
+          where: { roomId_userId: { roomId, userId: viewerId } },
+          select: { role: true },
+        }),
+        this.prisma.tokenLedger.findFirst({
+          where: { userId: viewerId, direction: 'credit' },
+          select: { balanceAfter: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+      const template = await this.bots.welcomeFor(creatorId, viewerId, {
+        hasMembership: Boolean(membership),
+        isFollower: Boolean(follower),
+        isModerator: participant?.role === 'moderator',
+        hasTokens: (balance?.balanceAfter ?? 0) > 0,
+        topPlanName: membership?.plan.name ?? null,
+      });
+      if (!template) return;
+      const viewer = await this.prisma.user.findUnique({
+        where: { id: viewerId },
+        select: { displayName: true },
+      });
+      const message = await this.chat.sendMessage(
+        conversationId,
+        creatorId,
+        renderWelcome(template, viewer?.displayName ?? 'friend'),
+        'text',
+        roomId,
+      );
+      client.emit('chat:bot-message', { roomId, message, forUserId: viewerId });
+    } catch {
+      // A greeting is a nicety; never let it break the join handshake.
+    }
+  }
+
+  /** Current socket-backed members of a room, for the role map. */
+  private async viewerIds(roomId: string): Promise<string[]> {
+    const sockets = await this.server.in(`room:${roomId}`).fetchSockets();
+    return sockets
+      .map((s) => (s.data as { userId?: string }).userId)
+      .filter((id): id is string => Boolean(id));
   }
   @SubscribeMessage('stream:leave')
   async onLeave(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { roomId: string }) {    const { roomId } = body;

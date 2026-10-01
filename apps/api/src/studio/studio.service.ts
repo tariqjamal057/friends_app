@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import type { CreatorEarnings, LedgerReason } from '@friend-live/contracts';
+import type { ChatAudienceMode } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
 import { PresenceService } from '../presence/presence.module';
 import { AppError } from '../common/app-error';
@@ -50,13 +51,27 @@ export class StudioService {
   ) {}
 
   async overview(userId: string) {
-    const [profile, liveRoom, followerCount] = await Promise.all([
-      this.prisma.creatorProfile.findUnique({ where: { userId } }),
-      this.prisma.room.findFirst({
-        where: { creatorId: userId, type: 'public', status: { in: ['live', 'paused'] } },
-      }),
-      this.prisma.follow.count({ where: { creatorId: userId } }),
-    ]);
+    // "Since midnight" — the studio deck and the Creator view tab both read
+    // these to steer by, so they resolve once per request rather than being
+    // polled per widget. Earnings come off the daily rollup, which is the
+    // same source `earnings()` trusts.
+    const now = new Date();
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const [profile, liveRoom, followerCount, todayRollup, newFollowersToday, pendingChatRequests, pendingSessionRequests] =
+      await Promise.all([
+        this.prisma.creatorProfile.findUnique({ where: { userId } }),
+        this.prisma.room.findFirst({
+          where: { creatorId: userId, type: 'public', status: { in: ['live', 'paused'] } },
+        }),
+        this.prisma.follow.count({ where: { creatorId: userId } }),
+        this.prisma.earningsDaily.aggregate({
+          where: { creatorId: userId, day: { gte: dayStart }, reason: { in: CREATOR_EARNINGS_REASONS } },
+          _sum: { tokens: true },
+        }),
+        this.prisma.follow.count({ where: { creatorId: userId, createdAt: { gte: dayStart } } }),
+        this.prisma.chatRequest.count({ where: { creatorId: userId, status: 'pending' } }),
+        this.prisma.privateSession.count({ where: { creatorId: userId, status: 'requested' } }),
+      ]);
     if (!profile) {
       throw new AppError({
         status: HttpStatus.FORBIDDEN,
@@ -71,8 +86,17 @@ export class StudioService {
       presence: profile.presence,
       isAvailable: profile.isAvailable,
       followerCount,
+      tokensToday: todayRollup._sum.tokens ?? 0,
+      newFollowersToday,
+      pendingRequests: pendingChatRequests + pendingSessionRequests,
       liveRoom: liveRoom
-        ? { id: liveRoom.id, title: liveRoom.title, status: liveRoom.status, currentParticipants: liveRoom.currentParticipants }
+        ? {
+            id: liveRoom.id,
+            title: liveRoom.title,
+            status: liveRoom.status,
+            startedAt: liveRoom.startedAt,
+            currentParticipants: liveRoom.currentParticipants,
+          }
         : null,
     };
   }
@@ -295,6 +319,12 @@ export class StudioService {
     return handle;
   }
 
+  /**
+   * The creator's full rate card. The per-minute show rates
+   * (private / exclusive / spying / group / ticket) are stored on the same
+   * row and accepted by `updateRates`, so they are read back here too —
+   * the studio's "Your Pricing" card needs all of them in one round trip.
+   */
   async rates(userId: string) {
     const rates = await this.prisma.creatorRates.findUnique({ where: { creatorId: userId } });
     return rates
@@ -303,12 +333,121 @@ export class StudioService {
           creatorId: userId,
           voiceRatePerMinTokens: 0,
           videoRatePerMinTokens: 0,
+          privateRatePerMinTokens: 0,
+          exclusivePrivateRatePerMinTokens: 0,
+          spyingRatePerMinTokens: 0,
+          groupShowRatePerMinTokens: 0,
+          ticketShowPriceTokens: 0,
           groupRoomPriceTokens: 0,
           giftsEnabled: true,
           customTipAmounts: [],
           enabledGiftIds: [],
           scheduleLeadMinutes: 5,
         };
+  }
+
+  /**
+   * "My Show Settings" — the block of profile fields the studio's settings
+   * console owns (what you do in the show, the goal bar, recording, who may
+   * chat). Kept out of `updateProfile` so the two write paths stay disjoint.
+   */
+  async showSettings(userId: string) {
+    const profile = await this.prisma.creatorProfile.findUnique({ where: { userId } });
+    if (!profile) {
+      throw new AppError({
+        status: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+        detail: 'Only creators can access the studio.',
+      });
+    }
+    return {
+      // The public / private activity lists are the same fields onboarding fills.
+      publicActivities: profile.interestedIn,
+      privateActivities: profile.specifics,
+      privateShows: profile.privateShows,
+      offlineStatus: profile.offlineStatus,
+      coverImageUrl: profile.coverImageUrl,
+      teaserVideoUrl: profile.teaserVideoUrl,
+      personalOffersEnabled: profile.personalOffersEnabled,
+      personalOfferDiscount: profile.personalOfferDiscount,
+      personalOffersShown: profile.personalOffersShown,
+      personalOffersActive: profile.personalOffersActive,
+      todayTopic: profile.todayTopic,
+      showGoalLabel: profile.showGoalLabel,
+      showGoalTokens: profile.showGoalTokens,
+      xAutopost: profile.xAutopost,
+      recordPublic: profile.recordPublic,
+      recordPrivate: profile.recordPrivate,
+      recordPricePerMinToken: profile.recordPricePerMinToken,
+      whoCanChat: profile.whoCanChat,
+      kingOfRoomTokens: profile.kingOfRoomTokens,
+      interactiveToyProvider: profile.interactiveToyProvider,
+    };
+  }
+
+  async updateShowSettings(
+    userId: string,
+    input: {
+      publicActivities?: string[];
+      privateActivities?: string[];
+      privateShows?: boolean;
+      offlineStatus?: string;
+      coverImageUrl?: string;
+      teaserVideoUrl?: string;
+      personalOffersEnabled?: boolean;
+      personalOfferDiscount?: number;
+      todayTopic?: string;
+      showGoalLabel?: string;
+      showGoalTokens?: number;
+      xAutopost?: boolean;
+      recordPublic?: boolean;
+      recordPrivate?: boolean;
+      recordPricePerMinToken?: number;
+      whoCanChat?: ChatAudienceMode;
+      kingOfRoomTokens?: number;
+      interactiveToyProvider?: string;
+    },
+  ) {
+    await this.prisma.creatorProfile.update({
+      where: { userId },
+      data: {
+        ...(input.publicActivities !== undefined ? { interestedIn: input.publicActivities } : {}),
+        ...(input.privateActivities !== undefined ? { specifics: input.privateActivities } : {}),
+        ...(input.privateShows !== undefined ? { privateShows: input.privateShows } : {}),
+        ...(input.offlineStatus !== undefined ? { offlineStatus: input.offlineStatus } : {}),
+        ...(input.coverImageUrl !== undefined ? { coverImageUrl: input.coverImageUrl } : {}),
+        ...(input.teaserVideoUrl !== undefined ? { teaserVideoUrl: input.teaserVideoUrl } : {}),
+        ...(input.personalOffersEnabled !== undefined ? { personalOffersEnabled: input.personalOffersEnabled } : {}),
+        ...(input.personalOfferDiscount !== undefined ? { personalOfferDiscount: input.personalOfferDiscount } : {}),
+        ...(input.todayTopic !== undefined ? { todayTopic: input.todayTopic } : {}),
+        ...(input.showGoalLabel !== undefined ? { showGoalLabel: input.showGoalLabel } : {}),
+        ...(input.showGoalTokens !== undefined ? { showGoalTokens: input.showGoalTokens } : {}),
+        ...(input.xAutopost !== undefined ? { xAutopost: input.xAutopost } : {}),
+        ...(input.recordPublic !== undefined ? { recordPublic: input.recordPublic } : {}),
+        ...(input.recordPrivate !== undefined ? { recordPrivate: input.recordPrivate } : {}),
+        ...(input.recordPricePerMinToken !== undefined ? { recordPricePerMinToken: input.recordPricePerMinToken } : {}),
+        ...(input.whoCanChat !== undefined ? { whoCanChat: input.whoCanChat } : {}),
+        ...(input.kingOfRoomTokens !== undefined ? { kingOfRoomTokens: input.kingOfRoomTokens } : {}),
+        ...(input.interactiveToyProvider !== undefined ? { interactiveToyProvider: input.interactiveToyProvider } : {}),
+      },
+    });
+    // Show settings are read straight from this response by the studio, so
+    // returning the fresh card saves the client a second round trip.
+    return this.showSettings(userId);
+  }
+
+  /**
+   * Bump the "offers shown / activated" counters the Personal Offers card
+   * reports. Called by the viewer side when an offer is surfaced and again
+   * when it converts, so the creator sees a funnel rather than a guess.
+   */
+  async recordPersonalOffer(creatorId: string, activated: boolean) {
+    await this.prisma.creatorProfile.update({
+      where: { userId: creatorId },
+      data: activated
+        ? { personalOffersShown: { increment: 1 }, personalOffersActive: { increment: 1 } }
+        : { personalOffersShown: { increment: 1 } },
+    });
   }
 
   async updateRates(
@@ -337,6 +476,17 @@ export class StudioService {
               : null,
           }
         : {};
+    // null means "every platform sticker is offered", which is stored as a
+    // NULL column rather than an empty list — the two are not the same.
+    const enabledGiftIds =
+      input.enabledGiftIds !== undefined
+        ? {
+            enabledGiftIds:
+              input.enabledGiftIds && input.enabledGiftIds.length
+                ? JSON.stringify(input.enabledGiftIds)
+                : null,
+          }
+        : {};
     const rates = await this.prisma.creatorRates.upsert({
       where: { creatorId: userId },
       update: {
@@ -350,6 +500,7 @@ export class StudioService {
         ...(input.groupRoomPriceTokens !== undefined ? { groupRoomPriceTokens: input.groupRoomPriceTokens } : {}),
         ...(input.giftsEnabled !== undefined ? { giftsEnabled: input.giftsEnabled } : {}),
         ...customTipAmounts,
+        ...enabledGiftIds,
         ...(input.scheduleLeadMinutes !== undefined ? { scheduleLeadMinutes: input.scheduleLeadMinutes } : {}),
       },
       create: {
@@ -363,16 +514,12 @@ export class StudioService {
         ticketShowPriceTokens: input.ticketShowPriceTokens ?? 0,
         groupRoomPriceTokens: input.groupRoomPriceTokens ?? 0,
         giftsEnabled: input.giftsEnabled ?? true,
-        ...(input.customTipAmounts !== undefined
-          ? { customTipAmounts: input.customTipAmounts.length ? JSON.stringify(input.customTipAmounts) : null }
-          : {}),
-        ...(input.enabledGiftIds !== undefined
-          ? { enabledGiftIds: input.enabledGiftIds && input.enabledGiftIds.length ? JSON.stringify(input.enabledGiftIds) : null }
-          : {}),
+        ...customTipAmounts,
+        ...enabledGiftIds,
         scheduleLeadMinutes: input.scheduleLeadMinutes ?? 5,
       },
     });
-    return { ...rates, customTipAmounts: parseTipAmounts(rates.customTipAmounts) };
+    return { ...rates, customTipAmounts: parseTipAmounts(rates.customTipAmounts), enabledGiftIds: rates.enabledGiftIds ? parseIdList(rates.enabledGiftIds) : null };
   }
 
   async sessionRequests(userId: string) {

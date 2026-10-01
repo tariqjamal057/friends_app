@@ -3,15 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   BadgeCheck,
   Gift as GiftIcon,
-  Maximize,
   MessageSquare as MessageSquareIcon,
   MessagesSquare,
-  Minimize,
   Pin,
   SendHorizontal,
   SlidersHorizontal,
-  Volume2,
-  VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -65,6 +61,15 @@ type SessionKind = 'voice' | 'video';
 
 const MODERATOR_ROLES = new Set(['moderator', 'admin', 'support']);
 
+/** The status pill over the stage, keyed off the real connection phase. */
+const STREAM_PILL: Record<string, string> = {
+  connecting: 'CONNECTING',
+  live: 'LIVE',
+  paused: 'PAUSED',
+  reconnecting: 'RECONNECTING',
+  ended: 'ENDED',
+};
+
 /** The stage's centre status line, in the viewer's words. */
 function modeHeadline(mode: string, state: string): string {
   if (state === 'ended') return 'This stream has ended';
@@ -77,7 +82,6 @@ function modeHeadline(mode: string, state: string): string {
 export function LiveRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
-  const stageRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { balance } = useWallet();
@@ -145,7 +149,6 @@ export function LiveRoomPage() {
   const [chatTab, setChatTab] = useState<ChatTab>('public');
   const [tray, setTray] = useState<Tray>(null);
   const [muted, setMuted] = useState(true);
-  const [fullscreen, setFullscreen] = useState(false);
   const [following, setFollowing] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<string | null>(null);
@@ -166,12 +169,6 @@ export function LiveRoomPage() {
   useEffect(() => {
     refetchGroups();
   }, [groupNonce, refetchGroups]);
-
-  useEffect(() => {
-    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
 
   // Media is only ever mounted while the public stream is actually live:
   // private engagements and pauses show a status card instead of video. The
@@ -454,13 +451,6 @@ export function LiveRoomPage() {
 
   const openProfile = () => navigate(`/creator/${room.creator.handle ?? creatorId}`);
 
-  function toggleFullscreen() {
-    const stage = stageRef.current;
-    if (!stage) return;
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else void stage.requestFullscreen().catch(() => undefined);
-  }
-
   const openReport = (message: Message) => {
     setReportTarget(message.id);
     setReportOpen(true);
@@ -470,12 +460,13 @@ export function LiveRoomPage() {
     <div className="fl-watch">
       <div className="fl-watch__grid">
         {/* ---------------- Stage ---------------- */}
-        <div className="fl-watch__stage" ref={stageRef}>
+        <div className="fl-watch__stage">
           <div className="fl-watch__video">
             {mediaVisible ? (
               <VideoPlayer
                 stream={stream}
                 streamType="live"
+                controls="live"
                 muted={muted}
                 autoPlay
                 objectFit="cover"
@@ -485,33 +476,26 @@ export function LiveRoomPage() {
           </div>
           <div className="fl-watch__veil" aria-hidden="true" />
 
-          {!mediaVisible || settling || muted ? (
+          {/* Transport is the player's job. Everything the stage draws over
+              the frame is state, not a control: the status card below has
+              nothing to click. */}
+          {!mediaVisible ? (
             <div className="fl-watch__stage-center">
-              {!mediaVisible ? (
-                <div style={{ textAlign: 'center', color: '#fff' }}>
-                  <p style={{ margin: 0, fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
-                    {modeHeadline(creatorMode, state)}
-                  </p>
-                  <p style={{ margin: '4px 0 0', color: 'var(--fl-watch-dim)', fontSize: 'var(--fl-font-xs)' }}>
-                    Only the status is shown — the stream resumes shortly.
-                  </p>
-                </div>
-              ) : settling ? (
-                <div style={{ display: 'grid', placeItems: 'center', gap: 'var(--fl-space-3)', color: '#fff' }}>
-                  <Spinner />
-                  <span style={{ fontSize: 'var(--fl-font-xs)' }}>Connecting to the stream…</span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="fl-watch__play-toggle"
-                  aria-label="Unmute stream"
-                  title="Unmute stream"
-                  onClick={() => setMuted(false)}
-                >
-                  <VolumeX size={28} strokeWidth={2} aria-hidden="true" />
-                </button>
-              )}
+              <div style={{ textAlign: 'center', color: '#fff' }}>
+                <p style={{ margin: 0, fontSize: 'var(--fl-font-lg)', fontWeight: 700 }}>
+                  {modeHeadline(creatorMode, state)}
+                </p>
+                <p style={{ margin: '4px 0 0', color: 'var(--fl-watch-dim)', fontSize: 'var(--fl-font-xs)' }}>
+                  Only the status is shown — the stream resumes shortly.
+                </p>
+              </div>
+            </div>
+          ) : settling ? (
+            <div className="fl-watch__stage-center">
+              <div style={{ display: 'grid', placeItems: 'center', gap: 'var(--fl-space-3)', color: '#fff' }}>
+                <Spinner />
+                <span style={{ fontSize: 'var(--fl-font-xs)' }}>Connecting to the stream…</span>
+              </div>
             </div>
           ) : null}
 
@@ -556,7 +540,16 @@ export function LiveRoomPage() {
                         aria-label="Verified creator"
                       />
                     ) : null}
-                    <span className="fl-watch__pill fl-watch__pill--live">LIVE</span>
+                    {/* The pill carries the real stream state — the reference
+                        shows a static "LIVE" here, but the viewer is better
+                        served knowing when the room is paused or reconnecting. */}
+                    <span
+                      className={`fl-watch__pill fl-watch__pill--live${
+                        state === 'live' ? '' : ' fl-watch__pill--idle'
+                      }`}
+                    >
+                      {STREAM_PILL[state]}
+                    </span>
                   </span>
                   <span className="fl-watch__creator-meta">
                     <span className="fl-watch__num">{viewerCount.toLocaleString()}</span> watching ·{' '}
@@ -592,43 +585,6 @@ export function LiveRoomPage() {
                 onPlayVideo={setVideoPlaying}
               />
             ) : null}
-          </div>
-
-          <div className="fl-watch__stage-bottom">
-            <div className="fl-watch__stage-actions">
-              <button
-                type="button"
-                className="fl-watch__composer-btn"
-                aria-label={muted ? 'Unmute stream' : 'Mute stream'}
-                title={muted ? 'Unmute' : 'Mute'}
-                onClick={() => setMuted((m) => !m)}
-              >
-                {muted ? (
-                  <VolumeX size={18} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <Volume2 size={18} strokeWidth={2} aria-hidden="true" />
-                )}
-              </button>
-              <span
-                className={`fl-watch__stage-badge${connected ? '' : ' fl-watch__stage-badge--warn'}`}
-                role="status"
-              >
-                {state === 'live' ? 'Live' : state === 'paused' ? 'Paused' : state === 'ended' ? 'Ended' : 'Reconnecting'}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="fl-watch__composer-btn"
-              aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              onClick={toggleFullscreen}
-            >
-              {fullscreen ? (
-                <Minimize size={18} strokeWidth={2} aria-hidden="true" />
-              ) : (
-                <Maximize size={18} strokeWidth={2} aria-hidden="true" />
-              )}
-            </button>
           </div>
         </div>
 

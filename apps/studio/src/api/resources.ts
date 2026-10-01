@@ -1,15 +1,24 @@
 import type {
   ChatRequest,
+  CreateFeedPostInput,
   CreatorEarnings,
+  FeedPage,
+  FeedPost,
   GiftCatalogItem,
   Message,
   MembershipPlan,
   Notification,
   PrivateSession,
   PublicUser,
+  ReferralLink,
+  ReferralPage,
+  ReferralSummary,
   Room,
   ScheduledCall,
   ScheduledStreamDto,
+  ShowSettings,
+  StudioBot,
+  UpdateShowSettingsInput,
   VerificationStatus,
   CreatorVideo,
   CreatorPhoto,
@@ -132,13 +141,29 @@ export interface StudioOverview {
   presence: string;
   isAvailable: boolean;
   followerCount: number;
-  liveRoom: { id: string; title: string; status?: string; currentParticipants: number } | null;
+  /** Creator earnings since midnight — drives the deck's tokens chip. */
+  tokensToday: number;
+  newFollowersToday: number;
+  /** Pending private chat + 1:1 video-call requests. */
+  pendingRequests: number;
+  liveRoom: {
+    id: string;
+    title: string;
+    status?: string;
+    startedAt?: string | null;
+    currentParticipants: number;
+  } | null;
 }
 
 export interface CreatorRates {
   creatorId: string;
   voiceRatePerMinTokens: number;
   videoRatePerMinTokens: number;
+  privateRatePerMinTokens: number;
+  exclusivePrivateRatePerMinTokens: number;
+  spyingRatePerMinTokens: number;
+  groupShowRatePerMinTokens: number;
+  ticketShowPriceTokens: number;
   groupRoomPriceTokens: number;
   giftsEnabled: boolean;
   customTipAmounts: Array<{ amountTokens: number; label?: string; iconUrl?: string | null }>;
@@ -183,6 +208,9 @@ export const studioApi = {
 
   rates: () => api.get<CreatorRates>('/studio/rates'),
   updateRates: (input: Partial<Omit<CreatorRates, 'creatorId'>>) => api.put<CreatorRates>('/studio/rates', input),
+  showSettings: () => api.get<ShowSettings>('/studio/show-settings'),
+  updateShowSettings: (input: UpdateShowSettingsInput) =>
+    api.put<ShowSettings>('/studio/show-settings', input),
   sessionRequests: () => api.get<SessionRequest[]>('/studio/session-requests'),
   getSession: (id: string) => api.get<PrivateSession>(`/sessions/${id}`),
   acceptSession: (id: string) => api.post<PrivateSession>(`/sessions/${id}/accept`),
@@ -303,4 +331,36 @@ export const studioContentApi = {
     api.post<CreatorAlbum>('/studio/content/album', input),
   deleteVideo: (id: string) => api.delete<{ ok: boolean }>(`/studio/content/video/${id}`),
   deletePhoto: (id: string) => api.delete<{ ok: boolean }>(`/studio/content/photo/${id}`),
+};
+
+// --- Studio extensions (bots) ---
+
+export const studioBotsApi = {
+  list: () => api.get<StudioBot[]>('/studio/bots'),
+  setEnabled: (key: string, enabled: boolean) =>
+    api.put<{ key: string; enabled: boolean }>(`/studio/bots/${key}/enabled`, { enabled }),
+  setRules: (key: string, rules: { audiences: string[]; message: string }[]) =>
+    api.put<{ key: string; count: number }>(`/studio/bots/${key}/rules`, { rules }),
+};
+
+// --- Referral program ---
+
+export const referralApi = {
+  link: () => api.get<ReferralLink>('/studio/referral/link'),
+  summary: () => api.get<ReferralSummary>('/studio/referral/summary'),
+  tiers: () => api.get<{ tiers: ReferralSummary['tier'][] }>('/studio/referral/tiers'),
+  list: (page = 1, size = 20) =>
+    api.get<ReferralPage>(`/studio/referral/referrals?page=${page}&size=${size}`),
+};
+
+// --- Creator feed ---
+
+export const studioFeedApi = {
+  posts: (params: { page?: number; size?: number; mediaType?: string; audience?: string } = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+    return api.get<FeedPage>(`/studio/feed/posts${q.toString() ? `?${q}` : ''}`);
+  },
+  create: (input: CreateFeedPostInput) => api.post<FeedPost>('/studio/feed/posts', input),
+  remove: (id: string) => api.delete<{ ok: boolean }>(`/studio/feed/posts/${id}`),
 };

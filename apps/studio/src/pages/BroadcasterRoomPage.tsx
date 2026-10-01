@@ -1,61 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import {
-  CalendarPlus,
-  Check,
-  ChevronDown,
-  CircleStop,
-  DoorOpen,
-  Maximize,
-  Mic,
-  MicOff,
-  Minimize,
-  MonitorPlay,
-  Pause,
-  PhoneIncoming,
-  Pin,
-  Play,
-  RotateCcw,
-  SendHorizontal,
-  SlidersHorizontal,
-  UserPlus,
-  UsersRound,
-  Video,
-  VideoOff,
-  X,
-} from 'lucide-react';
+import { Check, PhoneIncoming, RotateCcw, UserPlus, X } from 'lucide-react';
 import type { ChatRequest, Message } from '@friend-live/contracts';
-import {
-  Button,
-  ChatMessage,
-  CurrencyInput,
-  IconButton,
-  LiveRoomShell,
-  Modal,
-  Toggle,
-  VideoSurface,
-  useToast,
-} from '@friend-live/ui';
+import { Button, Modal, Toggle, CurrencyInput, useToast } from '@friend-live/ui';
 import { useBroadcast } from '../broadcast/BroadcastContext';
 import { useApi } from '../lib/useApi';
 import { useAuth } from '../auth/AuthContext';
 import { getLiveSocket, emitAck } from '../lib/liveSocket';
 import { chatRequestsApi, giftsApi, studioApi } from '../api/resources';
 import { DmChatModal } from '../components/DmChatModal';
-import {
-  ConsolePanels,
-  ConsoleTabs,
-  normalizeTab,
-  type ConsoleTab,
-} from '../components/ConsoleTabs';
+import { LiveStage } from '../components/live/LiveStage';
+import { LiveChatColumn, type ChatTab } from '../components/live/LiveChatColumn';
+import { StudioDock, type GroupChip } from '../components/live/StudioDock';
+import { CreatorViewPanel } from '../components/live/CreatorViewPanel';
+import { TipActivityPanel } from '../components/live/TipActivityPanel';
+import { ShowSettings, normalizeShowTab, type ShowTab } from '../components/ShowSettings';
 
-function formatElapsed(from: string): string {
-  const total = Math.max(0, Math.floor((Date.now() - new Date(from).getTime()) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+const CHAT_TABS: ChatTab[] = ['tips', 'group', 'public', 'requests', 'creator'];
+
+/** Guards the `?chat=` param — an unknown value falls back to public chat. */
+function normalizeChatTab(value: string | null): ChatTab {
+  return CHAT_TABS.includes(value as ChatTab) ? (value as ChatTab) : 'public';
 }
 
 export interface Tipper {
@@ -91,14 +56,20 @@ export function BroadcasterRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = normalizeTab(searchParams.get('tab'));
+  // Two independent axes: which chat the deck is showing, and which settings
+  // tab is open below it. Both live in the URL so a reload — or a shared
+  // link — lands on the same view.
+  const chatTab: ChatTab = normalizeChatTab(searchParams.get('chat'));
+  const showTab = normalizeShowTab(searchParams.get('settings'));
   const { user } = useAuth();
   const {
     state,
+    switching,
     isPaused,
     viewerCount,
     messages,
     chatMessagesByRoom,
+    participants,
     sendMessage,
     joinChatRoom,
     leaveChatRoom,
@@ -110,59 +81,71 @@ export function BroadcasterRoomPage() {
     error,
     previewStream,
     start,
-    stop,
     sessionRequest,
     clearSessionRequest,
     groupJoined,
     clearGroupJoined,
-    switching,
   } = useBroadcast();
   const { toast } = useToast();
+  const { data: overview } = useApi(() => studioApi.overview());
   const { data: ratesData, refetch: refetchRates } = useApi(() => studioApi.rates());
+  const { data: settings } = useApi(() => studioApi.showSettings());
   const platformGifts = useApi(() => giftsApi.catalog(), []);
   const { data: room } = useApi(() => studioApi.room(roomId!), [roomId]);
-  // Private CHAT requests (viewer asks to chat privately; separate from the
-  // 1:1 video-call session flow which auto-pops its own modal).
-  const {
-    data: chatRequests,
-    refetch: refetchChatRequests,
-  } = useApi(() => chatRequestsApi.pending(), []);
+  const { data: chatRequests, refetch: refetchChatRequests } = useApi(
+    () => chatRequestsApi.pending(),
+    [],
+  );
   const { data: groups, refetch: refetchGroups, loading: groupsLoading } = useApi(
     () => studioApi.listGroups(roomId!),
     [roomId],
   );
-  const [elapsed, setElapsed] = useState('00:00');
+
   const [draft, setDraft] = useState('');
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [price, setPrice] = useState<number | null>(null);
   const [priceOpen, setPriceOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [groupError, setGroupError] = useState<string | null>(null);
-  const [ending, setEnding] = useState(false);
   const [endingGroup, setEndingGroup] = useState(false);
-  // Chat panel shown while broadcasting a private group: the group chat is
-  // primary, the public chat stays available side by side.
-  const [chatTab, setChatTab] = useState<'group' | 'public'>('group');
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
   const [openDm, setOpenDm] = useState<{ conversationId: string; label: string } | null>(null);
   const [tipsOpen, setTipsOpen] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false);
-  // Pinned chat message per room (chat:pinned / chat:unpinned socket events).
   const [pinnedByRoom, setPinnedByRoom] = useState<Record<string, Message | null>>({});
-  // Tip config draft: on/off plus creator-defined presets, saved via rates API.
+  const [responding, setResponding] = useState(false);
   const [tipsDraft, setTipsDraft] = useState<{
     enabled: boolean;
     amounts: Array<{ amountTokens: number; label: string; icon?: string }>;
-    /** Selected platform sticker ids; null = all enabled. */
     platformIds: string[] | null;
   } | null>(null);
   const [savingTips, setSavingTips] = useState(false);
-  const [responding, setResponding] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
-  const tippers = useMemo(() => summarizeTippers(messages), [messages]);
 
-  // Track native fullscreen state so the Maximize/Minimize icon stays in sync
-  // (Esc exits fullscreen without going through our toggler).
+  /** Switch one axis of the URL without dropping the other. */
+  const setParam = useCallback(
+    (key: 'chat' | 'settings', value: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set(key, value);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const tippers = useMemo(() => summarizeTippers(messages), [messages]);
+  const sessionTokens = useMemo(
+    () => tippers.reduce((sum, t) => sum + t.totalTokens, 0),
+    [tippers],
+  );
+
+  // Track native fullscreen so the icon stays in sync (Esc leaves fullscreen
+  // without going through our toggler).
   useEffect(() => {
     const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', sync);
@@ -202,19 +185,16 @@ export function BroadcasterRoomPage() {
   const inGroup = Boolean(room?.parentRoomId);
   const parentRoomId = room?.parentRoomId ?? null;
 
-  // The public secondary chat is tracked per room by the broadcast context.
+  // A creator broadcasting a group lands on the group chat first — it is
+  // the room they are actually in.
+  useEffect(() => {
+    if (inGroup && chatTab === 'public') setParam('chat', 'group');
+  }, [inGroup, chatTab, setParam]);
+
   const activeChatMessages =
     inGroup && chatTab === 'public' && parentRoomId
       ? (chatMessagesByRoom[parentRoomId] ?? [])
       : messages;
-
-  const startedAt = room?.startedAt ?? null;
-  useEffect(() => {
-    if (!startedAt) return undefined;
-    setElapsed(formatElapsed(startedAt));
-    const id = setInterval(() => setElapsed(formatElapsed(startedAt)), 1000);
-    return () => clearInterval(id);
-  }, [startedAt]);
 
   // Bootstrap the broadcast exactly once on mount: the pipeline attaches to
   // this page's room (public room, or group room after the redirect), which
@@ -238,15 +218,16 @@ export function BroadcasterRoomPage() {
   // "Private group" button uses. The provider is mounted above the routes,
   // so this can't double-fire: on the group page no child group exists.
   useEffect(() => {
-    if (switching || endingGroup || creating || groupsLoading || ending) return;
+    if (switching || endingGroup || creating || groupsLoading) return;
     const liveGroup = (groups ?? []).find(
       (g) => g.status === 'live' || g.status === 'paused',
     );
     if (!liveGroup) return;
     navigate(`/live/${liveGroup.id}`);
-  }, [groups, switching, endingGroup, creating, groupsLoading, ending, navigate]);
+  }, [groups, switching, endingGroup, creating, groupsLoading, navigate]);
 
-  // Refresh the groups strip when the backend announces/activates groups.
+  // Refresh the groups strip and the deck's counters when the backend
+  // announces groups or the day's earnings roll over.
   useEffect(() => {
     const socket = getLiveSocket();
     const refetch = () => refetchGroups();
@@ -296,8 +277,6 @@ export function BroadcasterRoomPage() {
     };
   }, [refetchChatRequests]);
 
-  // The chat this panel is currently bound to (public, or the group's
-  // public secondary chat while broadcasting a private group).
   const chatTargetRoom = inGroup && chatTab === 'public' ? (parentRoomId ?? roomId) : roomId;
   const pinnedMessage = chatTargetRoom ? (pinnedByRoom[chatTargetRoom] ?? null) : null;
 
@@ -308,7 +287,6 @@ export function BroadcasterRoomPage() {
       const group = await studioApi.createGroup(roomId!, { priceTokens: groupPrice, schedule });
       setPriceOpen(false);
       if (schedule) {
-        // Scheduled: the room page picks it up when activation day arrives.
         refetchGroups();
       } else {
         // Live group: URL handoff. The group page's boot attaches the
@@ -329,8 +307,8 @@ export function BroadcasterRoomPage() {
     try {
       await studioApi.endStream(roomId);
       // The backend ends the group and resumes the public room (resume +
-      // producer re-fan-out). The public room page's boot then re-attaches
-      // the pipeline to the public router — no refresh needed.
+      // producer re-fan-out). Navigating back to the parent re-attaches the
+      // pipeline to the public router without a refresh.
       toast('Private group ended — you are back on your public stream.', 'success');
       navigate(`/live/${parentRoomId}`);
     } catch (e) {
@@ -343,24 +321,6 @@ export function BroadcasterRoomPage() {
   async function cancelGroup(groupId: string) {
     await studioApi.cancelGroup(roomId!, groupId);
     refetchGroups();
-  }
-
-  async function endStream() {
-    if (!roomId || ending) return;
-    setEnding(true);
-    try {
-      await studioApi.endStream(roomId);
-      try {
-        await stop();
-      } catch {
-        // The server is already ended; local media cleanup should not block navigation.
-      }
-      toast('Broadcast ended.', 'success');
-      navigate('/');
-    } catch (err) {
-      setEnding(false);
-      toast(err instanceof Error ? err.message : 'Could not end broadcast.', 'error');
-    }
   }
 
   async function respondToSession(sessionId: string, accept: boolean, targetRoomId?: string) {
@@ -482,332 +442,135 @@ export function BroadcasterRoomPage() {
     setDraft('');
   }
 
+  // The design's "simulate reconnect" is wired to a real transport drop, so
+  // the recovery path a viewer would see is actually exercised.
+  const simulateReconnect = useCallback(() => {
+    const socket = getLiveSocket();
+    socket.io.engine?.close();
+    toast('Connection dropped — recovering.', 'info');
+  }, [toast]);
+
+  const groupChips: GroupChip[] = (groups ?? []).map((g) => ({
+    id: g.id,
+    status: g.status,
+    priceTokens: g.priceTokens,
+    currentParticipants: g.currentParticipants,
+    participantLimit: g.participantLimit,
+  }));
+
+  const chatTitles: Record<ChatTab, string> = {
+    tips: 'Tip activity',
+    group: 'Group messages',
+    public: inGroup ? 'Public room messages' : 'Public messages',
+    requests: 'Private chat requests',
+    creator: 'Creator view',
+  };
+
   return (
-    <div className="fl-live-room studio-live-page">
-      {error ? (
-        <div className="studio-live-error" role="alert">
-          <span>{error}</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={startBroadcast}
+    <div className="studio-live-page">
+      <div className="studio-deck">
+        <div className="studio-deck__main">
+          <LiveStage
+            state={state}
+            switching={switching}
+            isPaused={isPaused}
+            isFullscreen={isFullscreen}
+            micEnabled={micEnabled}
+            cameraEnabled={cameraEnabled}
+            viewerCount={viewerCount}
+            tokensToday={overview?.tokensToday ?? 0}
+            stream={previewStream}
+            stageRef={stageRef}
+            consoleOpen={consoleOpen}
+            onToggleConsole={() => setConsoleOpen((v) => !v)}
+            onToggleMic={toggleMic}
+            onToggleCamera={toggleCamera}
+            onTogglePause={togglePause}
+            onToggleFullscreen={toggleFullscreen}
+            onSimulateReconnect={simulateReconnect}
           >
-            <RotateCcw size={13} strokeWidth={2} aria-hidden="true" /> Retry
-          </Button>
-        </div>
-      ) : null}
-
-      <div className="fl-live-room__main studio-live-main">
-        <section className="fl-live-room__media-column studio-live-media-column">
-          <div className="studio-stage" ref={stageRef}>
-            <LiveRoomShell
-              state={state}
-              title={room?.title ?? 'Broadcast'}
-              viewerCount={viewerCount}
-              elapsed={elapsed}
-              connectionHealth={state === 'reconnecting' ? 'recovering' : 'good'}
-            >
-              <VideoSurface stream={previewStream} muted />
-            </LiveRoomShell>
-            <div className="studio-stage-console">
-              <Button size="sm" variant="secondary" onClick={() => navigate('/')}>
-                <MonitorPlay size={14} strokeWidth={1.8} aria-hidden="true" /> Console
-              </Button>
-            </div>
-            <div className="studio-media-controls" role="toolbar" aria-label="Video controls">
-              <IconButton
-                label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
-                active={micEnabled}
-                onClick={toggleMic}
-              >
-                {micEnabled ? (
-                  <Mic size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <MicOff size={15} strokeWidth={2} aria-hidden="true" />
-                )}
-              </IconButton>
-              <IconButton
-                label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
-                active={cameraEnabled}
-                onClick={toggleCamera}
-              >
-                {cameraEnabled ? (
-                  <Video size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <VideoOff size={15} strokeWidth={2} aria-hidden="true" />
-                )}
-              </IconButton>
-              <IconButton
-                label={isPaused ? 'Resume broadcast' : 'Pause broadcast'}
-                active={isPaused}
-                onClick={togglePause}
-              >
-                {isPaused ? (
-                  <Play size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <Pause size={15} strokeWidth={2} aria-hidden="true" />
-                )}
-              </IconButton>
-              <IconButton
-                label={isFullscreen ? 'Minimize' : 'Maximize'}
-                onClick={toggleFullscreen}
-              >
-                {isFullscreen ? (
-                  <Minimize size={15} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <Maximize size={15} strokeWidth={2} aria-hidden="true" />
-                )}
-              </IconButton>
-              {inGroup ? (
-                <IconButton
-                  label="End group"
-                  danger
-                  disabled={endingGroup}
-                  onClick={() => void endGroup()}
-                >
-                  <CircleStop size={15} strokeWidth={2} aria-hidden="true" />
-                </IconButton>
-              ) : (
-                <IconButton
-                  label="End stream"
-                  danger
-                  disabled={ending}
-                  onClick={() => void endStream()}
-                >
-                  <CircleStop size={15} strokeWidth={2} aria-hidden="true" />
-                </IconButton>
-              )}
-            </div>
-          </div>
-
-          {!inGroup ? (
-            <div className="studio-dock" role="toolbar" aria-label="Broadcast controls">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => startGroup(true)}
-                loading={creating}
-              >
-                <CalendarPlus size={14} strokeWidth={1.8} aria-hidden="true" /> Schedule group
-              </Button>
-              <div className="studio-dock__split">
-                <Button
-                  size="sm"
-                  className="studio-dock__group-btn"
-                  onClick={() => startGroup(false)}
-                  loading={creating}
-                >
-                  <UsersRound size={14} strokeWidth={1.8} aria-hidden="true" /> Private group ·{' '}
-                  {groupPrice.toLocaleString()} tokens
+            {error ? (
+              <div className="studio-deck__reconnect" role="alert">
+                <p>{error}</p>
+                <Button size="sm" variant="secondary" onClick={startBroadcast}>
+                  <RotateCcw size={13} strokeWidth={2} aria-hidden="true" /> Retry
                 </Button>
-                <button
-                  type="button"
-                  className="studio-dock__caret"
-                  aria-expanded={priceOpen}
-                  aria-label="Adjust group price"
-                  onClick={() => setPriceOpen((v) => !v)}
-                >
-                  <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {!inGroup && priceOpen ? (
-            <div className="studio-price-pop">
-              <CurrencyInput
-                label="Entry price for the next group"
-                currency="tokens"
-                value={groupPrice}
-                min={1}
-                onChange={setPrice}
-              />
-              <Button size="sm" variant="secondary" onClick={() => setPriceOpen(false)}>
-                Done
-              </Button>
-            </div>
-          ) : null}
-
-          {groupError ? (
-            <p className="fl-error" role="alert">
-              {groupError}
-            </p>
-          ) : null}
-
-          {!inGroup && (groups ?? []).length > 0 ? (
-            <div className="studio-groups-strip" aria-label="Private group rooms">
-              {(groups ?? []).map((group) => (
-                <div
-                  key={group.id}
-                  className={`studio-group-chip${group.status === 'live' ? ' is-live' : ''}`}
-                  title={group.status}
-                >
-                  <DoorOpen size={13} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{group.priceTokens.toLocaleString()} tokens</span>
-                  <span className="studio-group-chip__count">
-                    {group.participantLimit > 0
-                      ? `${group.currentParticipants}/${group.participantLimit}`
-                      : `${group.currentParticipants} joined`}
-                  </span>
-                  {group.status === 'live' ? (
-                    <button type="button" onClick={() => navigate(`/live/${group.id}`)}>
-                      Enter
-                      <PhoneIncoming size={12} strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                  {group.status === 'scheduled' ? (
-                    <button
-                      type="button"
-                      className="studio-group-chip__cancel"
-                      aria-label="Cancel scheduled group"
-                      onClick={() => void cancelGroup(group.id)}
-                    >
-                      <X size={13} strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </section>
-
-        <aside className="fl-live-room__chat-column studio-live-chat-column">
-          <div className="fl-live-room__chat-header studio-live-chat-header">
-            <div className="fl-live-room__chat-tabs studio-chat-tabs">
-              <button
-                className="fl-live-room__chip studio-chat-tip"
-                type="button"
-                onClick={openTips}
-                title="Configure tips"
-              >
-                <SlidersHorizontal size={12} strokeWidth={1.8} aria-hidden="true" /> Tips
-              </button>
-              {inGroup ? (
-                <>
-                  <button
-                    className={`fl-live-room__chip${chatTab === 'group' ? ' fl-live-room__chip--active' : ''}`}
-                    type="button"
-                    onClick={() => setChatTab('group')}
-                  >
-                    Group chat
-                  </button>
-                  <button
-                    className={`fl-live-room__chip${chatTab === 'public' ? ' fl-live-room__chip--active' : ''}`}
-                    type="button"
-                    onClick={() => setChatTab('public')}
-                  >
-                    Public chat
-                  </button>
-                </>
-              ) : (
-                <button className="fl-live-room__chip fl-live-room__chip--active" type="button">
-                  Public chat
-                </button>
-              )}
-              <button
-                className={`fl-live-room__chip studio-chat-requests${(chatRequests?.length ?? 0) > 0 ? ' fl-live-room__chip--active' : ''}`}
-                type="button"
-                onClick={() => {
-                  setRequestsOpen(true);
-                  refetchChatRequests();
-                }}
-                title="Private chat requests"
-              >
-                <PhoneIncoming size={12} strokeWidth={1.8} aria-hidden="true" /> Chat
-                {chatRequests && chatRequests.length > 0 ? (
-                  <span className="studio-chat-requests__badge">{chatRequests.length}</span>
-                ) : null}
-              </button>
-            </div>
-            <span className="fl-hint">Creator view</span>
-          </div>
-          <div className="fl-live-room__chat-panel studio-live-chat-panel">
-            {tippers.length > 0 ? (
-              <div className="studio-tippers" aria-label="Tips this session">
-                <strong>💎 Tippers this session</strong>
-                <div className="studio-tippers__list">
-                  {tippers.map((t, i) => (
-                    <span key={t.senderId} className="studio-tippers__row">
-                      <span className="studio-tippers__who">
-                        {['🥇', '🥈', '🥉'][i] ?? '💠'} {t.senderName}
-                      </span>
-                      <span className="studio-tippers__amount">
-                        {t.totalTokens.toLocaleString()} tokens
-                      </span>
-                    </span>
-                  ))}
-                </div>
               </div>
             ) : null}
-            <div
-              className="fl-card__body fl-toolbar"
-              style={{ borderBottom: '1px solid var(--fl-neutral-200)' }}
-            >
-              <strong>{inGroup ? (chatTab === 'group' ? 'Group messages' : 'Public room messages') : 'Room messages'}</strong>
-              <Button size="sm" variant="ghost" onClick={() => setPinOpen(true)} disabled={activeChatMessages.length === 0}>
-                <Pin size={13} strokeWidth={1.8} aria-hidden="true" /> Pin
-              </Button>
-            </div>
-            {pinnedMessage ? (
-              <div className="studio-pinned-banner" role="status">
-                <Pin size={13} strokeWidth={1.8} aria-hidden="true" />
-                <span className="studio-pinned-banner__text">
-                  {pinnedMessage.kind === 'gift'
-                    ? 'A tip was pinned'
-                    : pinnedMessage.content}
-                </span>
-                <button
-                  type="button"
-                  className="studio-pinned-banner__unpin"
-                  aria-label="Unpin message"
-                  onClick={() => void unpinMessage()}
-                >
-                  <X size={13} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
-            <div className="fl-live-room__chat-list fl-chat">
-              {activeChatMessages.length === 0 ? (
-                <span className="fl-hint">No messages yet.</span>
-              ) : (
-                activeChatMessages.map((m) => (
-                  <ChatMessage key={m.id} message={m} own={m.senderId === user?.id} />
-                ))
-              )}
-            </div>
-            <div className="fl-live-room__chat-composer">
-              <input
-                className="fl-input"
-                aria-label="Broadcast message"
-                placeholder={
-                  inGroup && chatTab === 'public' ? 'Reply in public chat...' : 'Message viewers...'
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitMessage();
-                }}
-              />
-              <Button
-                size="sm"
-                onClick={submitMessage}
-                disabled={!draft.trim()}
-                aria-label="Send message"
-              >
-                <SendHorizontal size={14} strokeWidth={2} aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-        </aside>
-      </div>
+          </LiveStage>
 
-      <div className="studio-live-controls">
-        <ConsoleTabs
-          value={tab}
-          onChange={(next: ConsoleTab) => setSearchParams({ tab: next }, { replace: true })}
+          <StudioDock
+            inGroup={inGroup}
+            groupPrice={groupPrice}
+            priceOpen={priceOpen}
+            creating={creating}
+            onStartGroup={(schedule) => void startGroup(schedule)}
+            onTogglePrice={() => setPriceOpen((v) => !v)}
+            onPriceChange={setPrice}
+            onClosePrice={() => setPriceOpen(false)}
+            groups={groupChips}
+            onEnterGroup={(id) => navigate(`/live/${id}`)}
+            onCancelGroup={(id) => void cancelGroup(id)}
+            error={groupError}
+            endingGroup={endingGroup}
+            onEndGroup={() => void endGroup()}
+          />
+        </div>
+
+        <LiveChatColumn
+          tab={chatTab}
+          onTabChange={(next) => setParam('chat', next)}
+          title={chatTitles[chatTab]}
+          messages={activeChatMessages}
+          participants={participants}
+          viewerId={user?.id ?? null}
+          draft={draft}
+          onDraftChange={setDraft}
+          onSend={submitMessage}
+          requestCount={chatRequests?.length ?? 0}
+          pinned={pinnedMessage}
+          onUnpin={() => void unpinMessage()}
+          onOpenPin={() => setPinOpen(true)}
+          canPin={activeChatMessages.length > 0 && (chatTab === 'group' || chatTab === 'public')}
+          inGroup={inGroup}
+          composerPlaceholder={
+            inGroup && chatTab === 'public' ? 'Reply in public chat…' : 'Message viewers…'
+          }
+          tipsPanel={
+            <TipActivityPanel
+              tippers={tippers}
+              totalTokens={sessionTokens}
+              giftsEnabled={ratesData?.giftsEnabled ?? true}
+              onOpenTipSettings={openTips}
+            />
+          }
+          creatorPanel={
+            <CreatorViewPanel
+              viewerCount={viewerCount}
+              tokensToday={overview?.tokensToday ?? 0}
+              newFollowersToday={overview?.newFollowersToday ?? 0}
+              pendingRequests={overview?.pendingRequests ?? 0}
+              tippers={tippers}
+              followersTotal={overview?.followerCount ?? 0}
+              goal={
+                settings?.showGoalTokens
+                  ? {
+                      label: settings.showGoalLabel || 'Show goal',
+                      target: settings.showGoalTokens,
+                      raised: sessionTokens,
+                    }
+                  : null
+              }
+            />
+          }
         />
-        <ConsolePanels tab={tab} />
       </div>
+
+      <ShowSettings
+        tab={showTab}
+        onTabChange={(next: ShowTab) => setParam('settings', next)}
+        onOpenTipMenu={openTips}
+      />
 
       {/* 1:1 VIDEO-CALL requests auto-pop when a viewer asks to go private. */}
       <Modal
@@ -821,11 +584,7 @@ export function BroadcasterRoomPage() {
             private {sessionRequest?.type} call.
           </span>
           <div className="fl-row" style={{ justifyContent: 'flex-end', gap: 'var(--fl-space-2)' }}>
-            <Button
-              variant="secondary"
-              loading={responding}
-              onClick={() => clearSessionRequest()}
-            >
+            <Button variant="secondary" loading={responding} onClick={() => clearSessionRequest()}>
               <X size={14} strokeWidth={2} aria-hidden="true" /> Later
             </Button>
             <Button loading={responding} onClick={() => respondToSession(sessionRequest!.sessionId, true)}>
@@ -854,7 +613,7 @@ export function BroadcasterRoomPage() {
                     <X size={13} strokeWidth={2} aria-hidden="true" /> Decline
                   </Button>
                   <Button size="sm" onClick={() => void answerChatRequest(req, true)}>
-                    <Check size={13} strokeWidth={2} aria-hidden="true" /> Accept & chat
+                    <Check size={13} strokeWidth={2} aria-hidden="true" /> Accept &amp; chat
                   </Button>
                 </div>
               </div>
@@ -1034,6 +793,7 @@ export function BroadcasterRoomPage() {
           </Button>
         </div>
       </Modal>
+
     </div>
   );
 }

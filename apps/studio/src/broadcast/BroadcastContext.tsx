@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Device } from 'mediasoup-client';
 import type { types as msTypes } from 'mediasoup-client';
-import type { ConnectionState, Message } from '@friend-live/contracts';
+import type { ConnectionState, Message, ParticipantRoleMap } from '@friend-live/contracts';
 import { emitAck, getLiveSocket, joinLiveRoom, leaveLiveRoom, type RoomSnapshot } from '../lib/liveSocket';
 
 interface SessionRequest {
@@ -14,6 +14,41 @@ interface GroupJoined {
   viewerId: string;
 }
 
+/**
+ * Live outbound telemetry for the studio's stream console. Every field is
+ * nullable on purpose: a browser that does not report a given metric should
+ * render "—", never a fabricated zero that reads as a real problem.
+ */
+export interface StreamStats {
+  /** Outbound video bitrate in kbps, averaged over the sampling window. */
+  videoKbps: number | null;
+  /** Outbound audio bitrate in kbps, averaged over the sampling window. */
+  audioKbps: number | null;
+  /** Outbound video resolution, e.g. "1080p · 30fps". */
+  resolution: string | null;
+  /** Round-trip time to the SFU in seconds. */
+  latencySec: number | null;
+  /** Percentage of packets the SFU never received. */
+  packetLossPct: number | null;
+}
+
+/**
+ * The DOM's `RTCStats` is an empty marker type, so the fields we read off
+ * `outbound-rtp` / `remote-inbound-rtp` are declared here instead. Every
+ * field is optional: support varies by browser and by transport.
+ */
+interface RtpStats {
+  type?: string;
+  isRemote?: boolean;
+  bytesSent?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  framesPerSecond?: number;
+  packetsLost?: number;
+  packetsReceived?: number;
+  roundTripTime?: number;
+}
+
 export interface BroadcastContextValue {
   state: ConnectionState;
   error: string | null;
@@ -22,6 +57,11 @@ export interface BroadcastContextValue {
   messages: Message[];
   /** Chat history per joined chat room — lets a page render several chats. */
   chatMessagesByRoom: Record<string, Message[]>;
+  /**
+   * Who is in the active room and how their chat reads. Delivered by the
+   * `stream:join` snapshot and used to tint bubbles by role.
+   */
+  participants: ParticipantRoleMap;
   /** Local camera preview stream for self-view tiles. */
   previewStream: MediaStream | null;
   /** Remote display stream (when consuming another room's media). */
@@ -58,6 +98,12 @@ export interface BroadcastContextValue {
   clearSessionRequest: () => void;
   groupJoined: GroupJoined | null;
   clearGroupJoined: () => void;
+  /**
+   * Sample the live producer's WebRTC stats. Returns nulls when nothing is
+   * being produced (or the browser has no `getStats`), so the console can
+   * show an honest "—" instead of guessing.
+   */
+  getStreamStats: () => Promise<StreamStats>;
 }
 
 const BroadcastContext = createContext<BroadcastContextValue | null>(null);
@@ -67,6 +113,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
   const [viewerCount, setViewerCount] = useState(0);
   const [messages, setMessages] = useState<Message[]>([]);
   const [chatMessagesByRoom, setChatMessagesByRoom] = useState<Record<string, Message[]>>({});
+  const [participants, setParticipants] = useState<ParticipantRoleMap>({});
   const [error, setError] = useState<string | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -80,6 +127,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
   const deviceRef = useRef<Device | null>(null);
   const sendTransportRef = useRef<msTypes.Transport | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  /** Live outbound producers, kept only so the stream console can read stats. */
+  const producerRef = useRef<msTypes.Producer[]>([]);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const consumersRef = useRef<msTypes.Consumer[]>([]);
   const recvTransportRef = useRef<msTypes.Transport | null>(null);
@@ -210,7 +259,15 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       setState('ended');
     };
     const onViewerCount = (p: { roomId: string; count: number }) => {
-      if (p.roomId === activeRoomIdRef.current) setViewerCount(p.count);
+      if (p.roomId !== activeRoomIdRef.current) return;
+      setViewerCount(p.count);
+    };
+    // The server republishes the room's roles whenever somebody joins, so a
+    // creator picks up the viewers who arrive after they went live instead of
+    // showing them as plain viewers until the next reload.
+    const onParticipants = (p: { roomId: string; participants: ParticipantRoleMap }) => {
+      if (p.roomId !== activeRoomIdRef.current) return;
+      setParticipants((prev) => ({ ...prev, ...p.participants }));
     };
     const onMessage = (p: { roomId?: string; message: Message }) => {
       if (!inChatRoom(p.roomId)) return;
@@ -238,6 +295,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     socket.on('stream:resumed', onResumed);
     socket.on('stream:ended', onEnded);
     socket.on('stream:viewer-count', onViewerCount);
+    socket.on('stream:participants', onParticipants);
     socket.on('chat:message', onMessage);
     socket.on('chat:backlog', onBacklog);
     socket.on('rtc:newProducer', onNewProducer);
@@ -252,6 +310,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       socket.off('stream:resumed', onResumed);
       socket.off('stream:ended', onEnded);
       socket.off('stream:viewer-count', onViewerCount);
+      socket.off('stream:participants', onParticipants);
       socket.off('chat:message', onMessage);
       socket.off('chat:backlog', onBacklog);
       socket.off('rtc:newProducer', onNewProducer);
@@ -415,7 +474,13 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       setViewerCount(0);
 
       let builtTransport: msTypes.Transport | null = null;
+      const builtProducers: msTypes.Producer[] = [];
       let joinedNew = false;
+      // The server replays the room's chat backlog AS PART OF the join and
+      // before the ack resolves, so the chat anchor has to be in place first
+      // — otherwise `inChatRoom` rejects the backlog and the room opens with
+      // an empty chat. Remembered so a failed join can put it back.
+      const prevChatRoomId = chatRoomIdRef.current;
       try {
         stage = 'device';
         const device = await ensureDevice(roomId);
@@ -423,16 +488,18 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
         const stream = await ensureStream(video);
 
         stage = 'join';
+        chatRoomIdRef.current = nextChatRoom;
         const snapshot = (await joinLiveRoom(roomId, chatCursor(roomId))) as RoomSnapshot;
         joinedNew = true;
         if (snapshot.viewerCount > 0) setViewerCount(snapshot.viewerCount);
+        if (snapshot.participants) setParticipants(snapshot.participants);
 
         stage = 'transport';
         builtTransport = await createSendTransport(roomId, device);
         stage = 'produce';
         for (const track of stream.getTracks()) {
           if (track.kind === 'video' && !video) continue;
-          await builtTransport.produce({ track });
+          builtProducers.push(await builtTransport.produce({ track }));
         }
 
         // Commit point — everything succeeded. Retire the old room now.
@@ -441,6 +508,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
         sendTransportRef.current?.close();
         sendTransportRef.current = builtTransport;
         builtTransport = null;
+        producerRef.current = builtProducers;
 
         // Keep the old membership when it doubles as the chat anchor or as a
         // secondary chat room (the group page keeps the public chat alive).
@@ -484,7 +552,9 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         console.error('[broadcast] attach failed', { roomId, stage }, e);
         // Roll back anything half-built; the previous room stays live.
+        chatRoomIdRef.current = prevChatRoomId;
         builtTransport?.close();
+        for (const p of builtProducers) { try { p.close(); } catch { /* already closed with the transport */ } }
         if (joinedNew && prevRoom !== roomId) void leaveLiveRoom(roomId);
         const message = e instanceof Error ? e.message : 'Failed to switch stream';
         setError(message);
@@ -539,6 +609,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     chatRoomIdRef.current = null;
     sendTransportRef.current?.close();
     sendTransportRef.current = null;
+    for (const p of producerRef.current) { try { p.close(); } catch { /* transport already closed */ } }
+    producerRef.current = [];
     clearRemote();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
@@ -549,6 +621,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     setMessages([]);
     setChatMessagesByRoom({});
     chatMessagesRef.current = {};
+    setParticipants({});
     setViewerCount(0);
     setState('ended');
   }, [clearRemote]);
@@ -606,11 +679,100 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       // Shared socket stays alive for the app lifetime; just release media.
       sendTransportRef.current?.close();
       sendTransportRef.current = null;
+      for (const p of producerRef.current) { try { p.close(); } catch { /* already closed */ } }
+      producerRef.current = [];
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       clearRemote();
     };
   }, [clearRemote]);
+
+  /**
+   * Read the live producer's WebRTC stats. `outbound-rtp` gives us bytes,
+   * frame size and codec; `remote-inbound-rtp` (the SFU's report back) gives
+   * packets lost and round-trip time. Bitrate needs two samples, so we keep
+   * the previous reading in a ref and divide the byte delta by the elapsed
+   * time. Anything the browser does not report stays null.
+   */
+  const lastBytesRef = useRef<{ at: number; video: number; audio: number } | null>(null);
+  const getStreamStats = useCallback(async (): Promise<StreamStats> => {
+    const stats: StreamStats = {
+      videoKbps: null,
+      audioKbps: null,
+      resolution: null,
+      latencySec: null,
+      packetLossPct: null,
+    };
+    const video = producerRef.current.find((p) => p.kind === 'video');
+    const audio = producerRef.current.find((p) => p.kind === 'audio');
+    if (!video && !audio) return stats;
+
+    const read = async (producer: msTypes.Producer | undefined) => {
+      const sender = producer?.rtpSender as
+        | (RTCRtpSender & { getStats?: () => Promise<RTCStatsReport> })
+        | undefined;
+      if (!sender || typeof sender.getStats !== 'function') return null;
+      try {
+        return (await sender.getStats()) as RTCStatsReport;
+      } catch {
+        return null;
+      }
+    };
+    const [videoStats, audioStats] = [await read(video), await read(audio)];
+
+    // Pull the fields we need out of a stats report. `outbound-rtp` on the
+    // producer is outbound; the paired `remote-inbound-rtp` is the SFU's
+    // report back to us and carries the loss / RTT numbers.
+    const collect = (report: RtpStats | undefined) => {
+      const out = { bytes: 0, width: 0, height: 0, fps: 0, lost: 0, received: 0, rtt: null as number | null };
+      if (!report) return out;
+      if (report.type === 'outbound-rtp' && !report.isRemote) {
+        out.bytes = Number(report.bytesSent ?? 0);
+        out.width = Number(report.frameWidth ?? 0);
+        out.height = Number(report.frameHeight ?? 0);
+        out.fps = Math.round(Number(report.framesPerSecond ?? 0));
+      }
+      if (report.type === 'remote-inbound-rtp') {
+        out.lost = Number(report.packetsLost ?? 0);
+        out.received = Number(report.packetsReceived ?? 0);
+        if (typeof report.roundTripTime === 'number') out.rtt = report.roundTripTime;
+      }
+      return out;
+    };
+    const pick = (report: RTCStatsReport | null, type: string) => {
+      if (!report) return undefined;
+      let found: RtpStats | undefined;
+      report.forEach((r) => {
+        const candidate = r as RtpStats;
+        if (candidate.type === type) found = candidate;
+      });
+      return found;
+    };
+    const vOut = pick(videoStats, 'outbound-rtp');
+    const vBack = pick(videoStats, 'remote-inbound-rtp');
+    const aOut = pick(audioStats, 'outbound-rtp');
+    const videoData = collect(vOut);
+    const videoBack = collect(vBack);
+    const audioData = collect(aOut);
+
+    // Bitrate needs two readings; the first sample only primes the baseline.
+    const now = performance.now();
+    const prev = lastBytesRef.current;
+    lastBytesRef.current = { at: now, video: videoData.bytes, audio: audioData.bytes };
+    if (prev && now > prev.at) {
+      const seconds = (now - prev.at) / 1000;
+      const kbps = (delta: number) => Math.max(0, Math.round((delta * 8) / 1000 / seconds));
+      if (videoData.bytes >= prev.video) stats.videoKbps = kbps(videoData.bytes - prev.video);
+      if (audioData.bytes >= prev.audio) stats.audioKbps = kbps(audioData.bytes - prev.audio);
+    }
+    if (videoData.width && videoData.height) {
+      stats.resolution = `${videoData.height}p${videoData.fps ? ` · ${videoData.fps}fps` : ''}`;
+    }
+    const packets = videoBack.lost + videoBack.received;
+    if (packets > 0) stats.packetLossPct = Math.round((videoBack.lost / packets) * 1000) / 10;
+    if (videoBack.rtt !== null) stats.latencySec = Math.round(videoBack.rtt * 100) / 100;
+    return stats;
+  }, []);
 
   const value: BroadcastContextValue = {
     state,
@@ -618,6 +780,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     viewerCount,
     messages,
     chatMessagesByRoom,
+    participants,
     previewStream,
     remoteStream,
     activeRoomId,
@@ -639,6 +802,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     clearSessionRequest: () => setSessionRequest(null),
     groupJoined,
     clearGroupJoined: () => setGroupJoined(null),
+    getStreamStats,
   };
 
   return <BroadcastContext.Provider value={value}>{children}</BroadcastContext.Provider>;

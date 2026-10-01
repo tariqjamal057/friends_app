@@ -62,7 +62,7 @@ private_group|one_to_one)`, `PrivateSessionType/Status`, `CallMode/Kind/Status`,
 
 | Event | Payload | Ack data | Errors |
 |---|---|---|---|
-| `stream:join` | `{roomId, since?}` | `{roomStatus, creatorStatus, viewerCount}` + side-effect `chat:backlog` | `unauthorized` |
+| `stream:join` | `{roomId, since?, chatOnly?}` | `{roomStatus, creatorStatus, viewerCount, participants}` + side-effect `chat:backlog`, `chat:bot-message` | `unauthorized` |
 | `stream:leave` | `{roomId}` | — | |
 | `presence:join` | `{creatorIds[]}` | `{statuses: Record<id, CreatorStatus>}` | `unauthorized` |
 | `presence:heartbeat` | — | — | `unauthorized` |
@@ -84,12 +84,14 @@ private_group|one_to_one)`, `PrivateSessionType/Status`, `CallMode/Kind/Status`,
 | `chat:backlog` | joining socket | `{roomId, items: Message[]}` | `stream:join` |
 | `rtc:newProducer` | replay socket / room | `{roomId, producerId, kind}` | join replay · `rtc:produce` · `fanoutProducers` |
 | `stream:viewer-count` | room | `{roomId, count}` | join/leave/disconnect recount |
+| `stream:participants` | room | `{roomId, participants}` | `stream:join` — role map refresh, so a creator's chat re-tints viewers who arrive mid-show |
 | `stream:paused` / `stream:resumed` | room | `{roomId}` | `rtc:pause/resume` · `creator.status-changed` |
 | `stream:started` | room + discovery | `{roomId, room}` | `stream.started` |
 | `stream:ended` | room + discovery | `{roomId}` | `stream.ended` / `stream.stopped` |
 | `stream:stopped` | room + creator user | `{roomId, reason}` | admin force-stop |
 | `creator:mode` | creator public room | `{roomId, status}` | `creator.status-changed` |
 | `chat:message` | room | `{roomId, message}` | `chat.message` |
+| `chat:bot-message` | joining socket | `{roomId, message, forUserId}` | `stream:join` welcome-bot greeting, also persisted to the room history |
 | `gift:received` | room | `{roomId, senderId, recipientId, giftId, giftName, iconUrl, amountTokens, senderName}` | `gift.sent` |
 | `presence:update` | creator:{id}, user:{id}, discovery | `{userId, status, roomId?}` | `creator.status-changed` |
 | `session:incoming` | user:{creatorId} | `{sessionId, type, viewerId}` | `session.requested` |

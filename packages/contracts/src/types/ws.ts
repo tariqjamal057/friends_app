@@ -1,5 +1,5 @@
 import type { Message } from './chat';
-import type { Room } from './room';
+import type { ParticipantRoleMap, Room } from './room';
 import type { MessageKind, CreatorStatus, ModerationActionType } from '../enums';
 
 /**
@@ -56,9 +56,21 @@ export interface WsEventMap {
   'stream:paused': { roomId: string };
   'stream:resumed': { roomId: string };
   'stream:viewer-count': { roomId: string; count: number };
+  /**
+   * The room's participant roles, refreshed whenever somebody joins or
+   * leaves. A creator's chat is tinted by role, so a stale map would show
+   * late arrivals as plain viewers for the rest of the session.
+   */
+  'stream:participants': { roomId: string; participants: ParticipantRoleMap };
   'stream:error': { roomId: string; code: string; detail: string };
   'chat:backlog': { roomId: string; items: Message[] };
   'chat:message': { roomId: string; message: Message };
+  /**
+   * A welcome-bot greeting, addressed to the joining viewer. Delivered
+   * directly to that socket rather than the room, but persisted in the room
+   * history so the next `chat:backlog` carries it too.
+   */
+  'chat:bot-message': { roomId: string; message: Message; forUserId: string };
   'chat:moderated': { roomId: string; messageId: string; reason?: string };
   'presence:update': { userId: string; status: CreatorStatus; roomId?: string | null };
   'rtc:newProducer': { roomId: string; producerId: string; kind: 'audio' | 'video' };

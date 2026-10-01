@@ -7,6 +7,10 @@ import { studioApi } from '../api/resources';
  * One-click go live: creates the broadcast (the server fills in every
  * detail from the creator profile) or re-enters the existing live room,
  * then navigates straight to the broadcast desk.
+ *
+ * `overrides` is the pre-flight modal's contribution — a title, category and
+ * language. Every other caller passes nothing, and nothing changes for them:
+ * the server still derives the room from the profile.
  */
 export function useGoLive() {
   const navigate = useNavigate();
@@ -14,20 +18,23 @@ export function useGoLive() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const goLive = useCallback(async () => {
-    if (starting) return;
-    setStarting(true);
-    setError(null);
-    try {
-      const room = await studioApi.createStream({});
-      navigate(`/live/${room.id}`);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : 'Could not go live right now.';
-      setError(message);
-      toast(message, 'error');
-      setStarting(false);
-    }
-  }, [navigate, starting, toast]);
+  const goLive = useCallback(
+    async (overrides: { title?: string; categoryId?: string; language?: string } = {}) => {
+      if (starting) return;
+      setStarting(true);
+      setError(null);
+      try {
+        const room = await studioApi.createStream(overrides);
+        navigate(`/live/${room.id}`);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : 'Could not go live right now.';
+        setError(message);
+        toast(message, 'error');
+        setStarting(false);
+      }
+    },
+    [navigate, starting, toast],
+  );
 
   return { goLive, starting, error };
 }

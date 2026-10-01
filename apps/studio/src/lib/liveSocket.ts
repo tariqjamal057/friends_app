@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { tokenStore } from '../api/client';
+import type { ParticipantRoleMap } from '@friend-live/contracts';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? '/';
 
@@ -7,6 +8,12 @@ export interface RoomSnapshot {
   roomStatus: string | null;
   creatorStatus: CreatorStatusLike | null;
   viewerCount: number;
+  /**
+   * Who is in the room and how their chat reads (creator / moderator / vip
+   * / viewer). Lets a creator's chat tint bubbles by role without a second
+   * round trip. Absent on older servers.
+   */
+  participants?: ParticipantRoleMap;
 }
 
 type CreatorStatusLike = 'offline' | 'online' | 'live' | 'private_group' | 'one_to_one';
