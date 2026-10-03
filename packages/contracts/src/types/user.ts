@@ -1,4 +1,5 @@
 import type { CreatorStatus, UserRole, UserStatus, VerificationStatus } from '../enums';
+import type { CreatorGoal } from './show-settings';
 
 export interface PublicUser {
   id: string;
@@ -72,6 +73,8 @@ export interface CreatorProfile {
   liveRoomId?: string | null;
   followerCount: number;
   isFollowing?: boolean;
+  /** The creator's live fundraising goal, or null when none is running. */
+  goal?: CreatorGoal | null;
 }
 
 export interface SelfProfile extends PublicUser {

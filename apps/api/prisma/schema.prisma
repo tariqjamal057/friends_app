@@ -439,6 +439,10 @@ model CreatorProfile {
   todayTopic             String?
   showGoalLabel          String?
   showGoalTokens         Int               @default(0)
+  /// When the current goal went live. Progress is the creator's earnings from
+  /// this instant forward, so a freshly published goal starts at 0% instead of
+  /// inheriting money earned before it existed.
+  showGoalStartedAt      DateTime?
   xAutopost              Boolean           @default(false)
   recordPublic           Boolean           @default(true)
   recordPrivate          Boolean           @default(false)
@@ -877,9 +881,9 @@ model GiftCatalog {
 
 model Gift {
   id             String       @id @default(uuid())
-  /// A gift is either room-scoped (live tipping) or conversation-scoped
-  /// (private chat). Exactly one is set, so both columns are nullable and
-  /// neither side can claim the row.
+  /// A gift is room-scoped (live tipping), conversation-scoped (private chat),
+  /// or neither — a contribution to a creator's goal, which fans can make from
+  /// a VOD or profile page where no room or thread exists.
   roomId         String?
   conversationId String?
   senderId       String
@@ -895,6 +899,10 @@ model Gift {
   @@index([roomId])
   @@index([conversationId])
   @@index([senderId])
+  /// Serves the public "recent tips" feed on a creator's profile, which reads
+  /// one creator's tips newest-first. Without this it is an unindexed scan of
+  /// every tip ever sent.
+  @@index([recipientId, createdAt])
   @@map("gifts")
 }
 

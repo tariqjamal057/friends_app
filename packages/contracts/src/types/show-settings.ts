@@ -23,6 +23,13 @@ export interface ShowSettings {
   todayTopic?: string | null;
   showGoalLabel?: string | null;
   showGoalTokens: number;
+  showGoalStartedAt?: string | null;
+  /**
+   * Tokens raised toward the goal since it was published, summed from the
+   * earnings rollups — the same figure viewers see, so the host and the
+   * audience are never looking at different numbers.
+   */
+  showGoalRaised: number;
   xAutopost: boolean;
   recordPublic: boolean;
   recordPrivate: boolean;
@@ -32,7 +39,24 @@ export interface ShowSettings {
   interactiveToyProvider?: string | null;
 }
 
-export type UpdateShowSettingsInput = Partial<Omit<ShowSettings, 'personalOffersShown' | 'personalOffersActive'>>;
+export type UpdateShowSettingsInput = Partial<
+  Omit<ShowSettings, 'personalOffersShown' | 'personalOffersActive' | 'showGoalRaised'>
+>;
+
+/**
+ * A creator's fundraising goal, as fans see it. `raised` is derived from the
+ * creator's earnings rollups since `startedAt` rather than stored, so it can
+ * never drift from the ledger. A goal with no target is simply absent —
+ * callers should treat `null` as "this creator has no goal running".
+ */
+export interface CreatorGoal {
+  label: string;
+  /** Tokens the creator is aiming for. Always > 0 on a present goal. */
+  target: number;
+  /** Tokens earned toward the goal since `startedAt`. */
+  raised: number;
+  startedAt: string;
+}
 
 /** The full creator rate card, as returned by `GET /studio/rates`. */
 export interface CreatorRateCard {

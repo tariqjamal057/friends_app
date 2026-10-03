@@ -3553,6 +3553,64 @@ video {
   border-radius: var(--fl-radius-full);
 }
 
+/* ---------- Creator tips feed (public, on the profile) ---------- */
+.fl-tips-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-3);
+}
+
+.fl-tips-feed__row {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-width: 0;
+}
+
+.fl-tips-feed__row .fl-avatar {
+  flex: 0 0 auto;
+}
+
+.fl-tips-feed__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fl-tips-feed__name {
+  font-size: var(--fl-font-sm);
+  font-weight: 600;
+  color: var(--fl-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-tips-feed__meta {
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tabular figures so a column of amounts lines up, matching the payout rows.
+   Deliberately plain `--fl-text`: --fl-token-ink is meant to sit on
+   --fl-token-bg and would be unreadable here. */
+.fl-tips-feed__amount {
+  flex: 0 0 auto;
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fl-font-sm);
+  font-weight: 700;
+  color: var(--fl-text);
+}
+
 /* ---------- Creator profile two-column layout ---------- */
 .fl-creator-columns {
   display: grid;
@@ -3597,6 +3655,8 @@ video {
 
 .fl-creator-media__frame {
   display: block;
+  /* Positioning context for the goal pill overlaid on the thumbnail. */
+  position: relative;
   aspect-ratio: 16 / 9;
   background: var(--fl-neutral-200);
 }
@@ -3630,6 +3690,123 @@ video {
   color: var(--fl-text-muted);
 }
 
+/* ---------- Creator goal ---------- */
+/* Progress is read from the ledger, never stored, so there is nothing to keep
+   in sync — the bar is a pure function of the two numbers above it. */
+.fl-goal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+}
+
+.fl-goal__heading {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  font-weight: 700;
+  color: var(--fl-text);
+}
+
+.fl-goal__label {
+  margin: 0;
+  font-size: var(--fl-font-sm);
+  color: var(--fl-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fl-goal__track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--fl-radius-full);
+  background: var(--fl-neutral-200);
+}
+
+.fl-goal__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fl-success-500);
+  transition: width var(--fl-motion-slow);
+}
+
+.fl-goal__figures {
+  margin: 0;
+  font-size: var(--fl-font-xs);
+  color: var(--fl-text-muted);
+}
+
+.fl-goal__figures b {
+  color: var(--fl-text);
+  font-size: var(--fl-font-sm);
+}
+
+.fl-goal__action {
+  display: flex;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-1);
+}
+
+/* Sits on top of media, so it keeps its own dark glass treatment instead of
+   inheriting app chrome — media surfaces never flip between themes. */
+.fl-goal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--fl-radius-full);
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+}
+
+.fl-goal-pill__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-goal-pill__track {
+  flex: 0 0 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--fl-radius-full);
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.fl-goal-pill__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #34d399;
+}
+
+.fl-goal-pill__pct {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* Goal pill anchored to a video thumbnail. The frame is the positioning
+   context, so the pill sits in the corner over the image. */
+.fl-creator-media__goal {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+}
+
+/* Same idea on the in-frame panel's video tiles, which are already
+   position: relative and carry a duration chip bottom-right. */
+.fl-watch__panel-tile-goal {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+}
+
 /* ---------- Creator video player overlay ---------- */
 .fl-creator-player {
   position: fixed;
@@ -3661,6 +3838,31 @@ video {
   max-height: calc(100vh - 120px);
   border-radius: var(--fl-radius-md);
   background: var(--fl-media-bg);
+}
+
+/* The player panel sits on a dark scrim, so the goal card re-themes itself
+   rather than inheriting light app chrome that would glare over the video. */
+.fl-creator-player__goal {
+  width: 100%;
+  padding: var(--fl-space-3);
+  border-radius: var(--fl-radius-md);
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+.fl-creator-player__goal .fl-goal__heading,
+.fl-creator-player__goal .fl-goal__label,
+.fl-creator-player__goal .fl-goal__figures {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.fl-creator-player__goal .fl-goal__heading,
+.fl-creator-player__goal .fl-goal__figures b {
+  color: #fff;
+}
+
+.fl-creator-player__goal .fl-goal__track {
+  background: rgba(255, 255, 255, 0.18);
 }
 
 /* ==========================================================================

@@ -15,10 +15,12 @@ export interface EpicGoalDraft {
 }
 
 /**
- * "X's Epic Goal" — the fundraising bar a creator points viewers at during a
- * show. Unlike the rest of this page it keeps its own Publish button, because
- * goal label and target live on the show-settings document rather than the
- * profile, and the two are saved independently.
+ * "X's Epic Goal" — the fundraising bar a creator points viewers at. It is
+ * public: fans see it on the creator's profile and on their videos, and can
+ * back it from a replay as well as during a show. Unlike the rest of this page
+ * it keeps its own Publish button, because goal label and target live on the
+ * show-settings document rather than the profile, and the two are saved
+ * independently.
  */
 export function EpicGoalPanel({ label, tokens, busy, onPublish }: EpicGoalPanelProps) {
   const [draft, setDraft] = useState<EpicGoalDraft>({

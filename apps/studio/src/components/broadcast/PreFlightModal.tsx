@@ -4,33 +4,25 @@ import { Button, Input, Modal, Select, VideoSurface } from '@friend-live/ui';
 import type { CategoryNode } from '@friend-live/contracts';
 import { api } from '../../api/client';
 import { useApi } from '../../lib/useApi';
+import { useBroadcast } from '../../broadcast/BroadcastContext';
 
 /**
  * The pre-flight modal. It is deliberately *not* a gate — one click from the
  * launchpad or the topbar still goes straight on air, because the whole
  * studio is built around that promise. What this offers is the one thing
  * one-click cannot: a place to name the show, and a place to find out that
- * the microphone is blocked before the room is already full of viewers.
+ * the camera or microphone is blocked before the room is already full of
+ * viewers.
  *
- * The device checks are real probes, not reassuring labels. The console owns
- * the camera — it pre-warms video on mount so the click lands on air
- * instantly, and this modal reuses that same stream for the preview rather
- * than opening a second one. The microphone is the gap in that arrangement,
- * because the console deliberately never asks for it (a creator's mic light
- * should not come on just because they opened the app), so this modal asks
- * once, on open, and reports honestly.
+ * It is also the studio's only place that touches the camera. The console
+ * deliberately never asks — a creator's camera light must not come on because
+ * they opened the app — so this modal opens the capture once, on open, from a
+ * single video+audio request, previews it, and hands the very same stream to
+ * the broadcast engine. Arriving in the live room therefore needs no second
+ * permission prompt.
  */
 
 type Probe = 'checking' | 'ok' | 'blocked';
-
-/** The console warms the camera on mount; this is the state it reports. */
-export type ConsoleCameraState = 'warming' | 'ready' | 'blocked';
-
-export const CAMERA_LABEL: Record<ConsoleCameraState, string> = {
-  warming: 'Warming camera…',
-  ready: 'Camera ready',
-  blocked: 'Allow camera access',
-};
 
 export interface PreFlightModalProps {
   open: boolean;
@@ -39,10 +31,6 @@ export interface PreFlightModalProps {
   percent: number;
   /** Show title of the room already on air, if any. */
   liveTitle?: string | null;
-  /** The console's already-warmed camera stream, reused so the preview is free. */
-  previewStream: MediaStream | null;
-  /** That stream's state — the modal reports it rather than re-probing. */
-  cameraState: ConsoleCameraState;
   languages: string[];
   onGoLive: (overrides: { title?: string; categoryId?: string; language?: string }) => void;
   starting: boolean;
@@ -59,20 +47,24 @@ export function PreFlightModal({
   onClose,
   percent,
   liveTitle,
-  previewStream,
-  cameraState,
   languages,
   onGoLive,
   starting,
   error,
 }: PreFlightModalProps) {
   const categories = useApi(() => api.get<CategoryNode[]>('/categories/tree'));
+  const { adoptStream, releaseStream } = useBroadcast();
   const [title, setTitle] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [language, setLanguage] = useState('');
   const [mic, setMic] = useState<Probe>('checking');
+  const [camera, setCamera] = useState<Probe>('checking');
   const [online, setOnline] = useState(() => navigator.onLine);
   const wasOpen = useRef(false);
+  const [capture, setCapture] = useState<MediaStream | null>(null);
+  // Ownership of the capture, in one place: this modal's effect stops it on
+  // close, and the broadcast engine owns it from the moment it is adopted.
+  const adoptedRef = useRef(false);
 
   // Seed the form on the closed → open transition only. The panel behind this
   // modal refetches when the tab regains focus, and a dependency on
@@ -87,33 +79,52 @@ export function PreFlightModal({
     wasOpen.current = open;
   }, [open, liveTitle, languages]);
 
-  // The one device the console has not asked for. Audio only, on open only.
+  // The studio's one and only camera request: on open, both devices at once,
+  // so the browser shows a single prompt instead of two.
   useEffect(() => {
     if (!open) return undefined;
     const media = navigator.mediaDevices;
     if (!media?.getUserMedia) {
+      setCamera('blocked');
       setMic('blocked');
       return undefined;
     }
     let stream: MediaStream | null = null;
     let cancelled = false;
+    adoptedRef.current = false;
+    setCamera('checking');
     setMic('checking');
     media
-      .getUserMedia({ video: false, audio: true })
+      .getUserMedia({ video: true, audio: true })
       .then((s) => {
         if (cancelled) {
           s.getTracks().forEach((t) => t.stop());
           return;
         }
         stream = s;
-        setMic(s.getAudioTracks().some((t) => t.readyState === 'live') ? 'ok' : 'blocked');
+        setCapture(s);
+        const live = (kind: 'video' | 'audio') =>
+          s.getTracks().some((t) => t.kind === kind && t.readyState === 'live');
+        setCamera(live('video') ? 'ok' : 'blocked');
+        setMic(live('audio') ? 'ok' : 'blocked');
       })
       .catch(() => {
-        if (!cancelled) setMic('blocked');
+        if (cancelled) return;
+        setCapture(null);
+        setCamera('blocked');
+        setMic('blocked');
       });
     return () => {
       cancelled = true;
+      // Adopted means the broadcast engine holds these tracks now; leaving
+      // them running is its business, and stopping them here would take the
+      // live room's own camera down.
+      if (adoptedRef.current) {
+        adoptedRef.current = false;
+        return;
+      }
       stream?.getTracks().forEach((t) => t.stop());
+      setCapture(null);
     };
   }, [open]);
 
@@ -144,15 +155,41 @@ export function PreFlightModal({
     return pool.map((l) => ({ value: l, label: l }));
   }, [languages]);
 
-  const camera: Probe = cameraState === 'warming' ? 'checking' : cameraState === 'ready' ? 'ok' : 'blocked';
   const blocked = camera === 'blocked' || mic === 'blocked';
   const missing = [camera === 'blocked' && 'video', mic === 'blocked' && 'audio'].filter(Boolean).join(' or ');
 
+  // Hand the capture over before navigating, so the live room's first attach
+  // finds the stream already in place and prompts for nothing.
+  const goLive = () => {
+    if (capture) {
+      adoptStream(capture);
+      adoptedRef.current = true;
+    }
+    onGoLive({
+      title: title.trim() || undefined,
+      categoryId: categoryId || undefined,
+      language: language || undefined,
+    });
+  };
+
+  // Backing out of an adopted capture must give the devices back, or the
+  // creator walks away from a camera nobody is watching.
+  const close = () => {
+    if (adoptedRef.current) {
+      adoptedRef.current = false;
+      releaseStream();
+      setCapture(null);
+      setCamera('checking');
+      setMic('checking');
+    }
+    onClose();
+  };
+
   return (
-    <Modal open={open} onClose={onClose} title="Set up your broadcast">
+    <Modal open={open} onClose={close} title="Set up your broadcast">
       <div className="fl-stack" style={{ gap: 'var(--fl-space-4)' }}>
         <div className="studio-bc-preflight">
-          <VideoSurface stream={previewStream} muted autoPlay className="studio-bc-preflight__video" />
+          <VideoSurface stream={capture} muted autoPlay className="studio-bc-preflight__video" />
           <span className="studio-bc-preflight__tag">Camera preview</span>
         </div>
 
@@ -160,9 +197,9 @@ export function PreFlightModal({
           <ProbeChip
             Icon={Video}
             state={camera}
-            okText={CAMERA_LABEL.ready}
-            blockedText={CAMERA_LABEL.blocked}
-            checkingText={CAMERA_LABEL.warming}
+            okText="Camera ready"
+            blockedText="Allow camera access"
+            checkingText="Starting camera…"
           />
           <ProbeChip
             Icon={mic === 'blocked' ? MicOff : Mic}
@@ -227,20 +264,10 @@ export function PreFlightModal({
         {error ? <p className="fl-error" role="alert">{error}</p> : null}
 
         <div className="studio-bc-preflight__actions">
-          <Button
-            onClick={() =>
-              onGoLive({
-                title: title.trim() || undefined,
-                categoryId: categoryId || undefined,
-                language: language || undefined,
-              })
-            }
-            loading={starting}
-            block
-          >
+          <Button onClick={goLive} loading={starting} block>
             Go live now
           </Button>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             Later
           </Button>
         </div>

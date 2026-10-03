@@ -4,6 +4,7 @@ import type { UserPreferences, UserPrivacy } from '@friend-live/contracts';
 import { PrismaService } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.module';
 import { parseTipAmounts, parseIdList } from '../studio/studio.service';
+import { readCreatorGoal } from '../creator-goal/read-goal';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 
@@ -116,6 +117,7 @@ export class UsersService {
         select: { id: true },
       }),
     ]);
+    const goal = await readCreatorGoal(this.prisma, profile);
     return {
       userId: profile.userId,
       displayName: profile.displayName,
@@ -143,6 +145,7 @@ export class UsersService {
       liveRoomId: liveRoom?.id ?? null,
       followerCount,
       isFollowing: Boolean(isFollowing),
+      goal,
     };
   }
 

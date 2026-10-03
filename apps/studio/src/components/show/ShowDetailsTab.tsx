@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   Info,
   Megaphone,
-  Percent,
   Users2,
   WalletCards,
 } from 'lucide-react';
@@ -18,13 +17,14 @@ import {
   PRICING_ROWS,
   PRIVATE_ACTIVITIES,
   PUBLIC_ACTIVITIES,
+  type PricingRow,
   type ShowSettings as ShowSettingsDoc,
   type UpdateShowSettingsInput,
 } from '@friend-live/contracts';
 import { Button } from '@friend-live/ui';
 import { studioApi } from '../../api/resources';
 import { useApi } from '../../lib/useApi';
-import { Accordion, Panel, SwitchRow, useSavedFlash } from '../ShowSettingsPrimitives';
+import { Accordion, Panel, useSavedFlash } from '../ShowSettingsPrimitives';
 
 /** A tickable activity inside an accordion grid. */
 function ActivityGrid({
@@ -89,12 +89,29 @@ export function ShowDetailsTab({
   const [draft, setDraft] = useState<ShowSettingsDoc>(settings);
   const [saving, setSaving] = useState(false);
   const [offline, setOffline] = useState(settings.offlineStatus ?? '');
+  const [savingRow, setSavingRow] = useState<PricingRow['key'] | null>(null);
   const { visible, flash } = useSavedFlash();
 
   useEffect(() => setDraft(settings), [settings]);
 
   function patch(next: Partial<UpdateShowSettingsInput>) {
     setDraft((d) => ({ ...d, ...next }));
+  }
+
+  /**
+   * A price change updates the rate card in place instead of refetching the
+   * show settings: the saved card comes back from the PUT, so there is no
+   * reason to blank the tab (and drop the creator's unsaved activity ticks)
+   * just to redraw one dropdown.
+   */
+  async function saveRate(key: PricingRow['key'], value: number) {
+    setSavingRow(key);
+    try {
+      rates.setData(await studioApi.updateRates({ [key]: value } as Partial<NonNullable<typeof rates.data>>));
+      flash();
+    } finally {
+      setSavingRow(null);
+    }
   }
 
   async function save() {
@@ -104,8 +121,6 @@ export function ShowDetailsTab({
         publicActivities: draft.publicActivities,
         privateActivities: draft.privateActivities,
         offlineStatus: offline,
-        personalOffersEnabled: draft.personalOffersEnabled,
-        personalOfferDiscount: draft.personalOfferDiscount,
       });
       setDraft(saved);
       setOffline(saved.offlineStatus ?? '');
@@ -275,17 +290,9 @@ export function ShowDetailsTab({
                       <select
                         className="studio-select"
                         aria-label={`${row.label} price`}
-                        defaultValue={rates.data![row.key] as number}
-                        onChange={(e) => {
-                          const value = Number(e.target.value);
-                          void studioApi
-                            .updateRates({ [row.key]: value } as Partial<typeof rates.data>)
-                            .then(() => {
-                              rates.refetch();
-                              flash();
-                              onSaved();
-                            });
-                        }}
+                        value={rates.data![row.key] as number}
+                        disabled={savingRow === row.key}
+                        onChange={(e) => void saveRate(row.key, Number(e.target.value))}
                       >
                         {[0, 4, 8, 12, 16, 24, 32, 40, 60].map((v) => (
                           <option key={v} value={v}>
@@ -350,45 +357,6 @@ export function ShowDetailsTab({
       </div>
 
       <div className="studio-show__col">
-        <Panel
-          title="Personal offers"
-          icon={<Percent />}
-          brand="brand"
-          action={
-            <SwitchRow
-              label="Personal offers"
-              checked={draft.personalOffersEnabled}
-              onChange={(personalOffersEnabled: boolean) => patch({ personalOffersEnabled })}
-            />
-          }
-        >
-          <div
-            style={{
-              padding: 14,
-              border: '1px solid var(--fl-brand-200)',
-              borderRadius: 12,
-              background: 'var(--studio-panel)',
-            }}
-          >
-            <p style={{ margin: 0, color: 'var(--fl-brand-800)', fontSize: 14, fontWeight: 700 }}>
-              Turn gray viewers into paying ones
-            </p>
-            <p className="studio-panel__note" style={{ marginTop: 4 }}>
-              Give returning viewers {draft.personalOfferDiscount}% off their first private show.
-            </p>
-          </div>
-          <div className="studio-metrics">
-            <div className="studio-metric" style={{ textAlign: 'center' }}>
-              <b style={{ color: 'var(--fl-brand-700)' }}>{draft.personalOffersShown}</b>
-              <span>Offers shown</span>
-            </div>
-            <div className="studio-metric" style={{ textAlign: 'center' }}>
-              <b style={{ color: 'var(--fl-brand-700)' }}>{draft.personalOffersActive}</b>
-              <span>Activated</span>
-            </div>
-          </div>
-        </Panel>
-
         <Panel title="Previews" icon={<ImageIcon />} tone="fuchsia">
           <p className="studio-panel__note">
             Used in regions with age verification. No nudity or sexual activity in previews.

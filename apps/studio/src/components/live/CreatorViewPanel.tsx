@@ -7,6 +7,11 @@ export interface CreatorViewProps {
   pendingRequests: number;
   /** Session tip totals, top viewer first. */
   tippers: Tipper[];
+  /**
+   * The running goal and its lifetime progress. `raised` arrives from the
+   * earnings rollups rather than this session's tips, so the host reads the
+   * same number their viewers do.
+   */
   goal: { label: string; target: number; raised: number } | null;
   followersTotal: number;
 }

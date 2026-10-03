@@ -557,7 +557,9 @@ export function BroadcasterRoomPage() {
                   ? {
                       label: settings.showGoalLabel || 'Show goal',
                       target: settings.showGoalTokens,
-                      raised: sessionTokens,
+                      // The running goal total, not this session's tips: the
+                      // host should see the same number the viewers do.
+                      raised: settings.showGoalRaised ?? 0,
                     }
                   : null
               }

@@ -59,7 +59,10 @@ export function ShowSettings({ tab, onTabChange, onOpenTipMenu }: ShowSettingsPr
     flash();
   }, [settingsApi, overview, flash]);
 
-  if (settingsApi.loading || !settingsApi.data) {
+  // Only the first load gets a skeleton. A refetch keeps the current cards on
+  // screen and swaps the fresh data in behind them, so saving one card never
+  // blanks the whole tab and re-collapses every accordion.
+  if (!settingsApi.data) {
     return (
       <section className="studio-show">
         <Skeleton height={420} />
@@ -99,7 +102,6 @@ export function ShowSettings({ tab, onTabChange, onOpenTipMenu }: ShowSettingsPr
         {tab === 'controls' ? (
           <ShowControlsTab
             settings={settingsApi.data}
-            tokensToday={overview.data?.tokensToday ?? 0}
             onSaved={onSaved}
             onOpenTipMenu={onOpenTipMenu}
           />

@@ -15,7 +15,6 @@ import { NotificationsPage } from '../pages/NotificationsPage';
 import { EarningsPage } from '../pages/EarningsPage';
 import { SessionsPage } from '../pages/SessionsPage';
 import { BroadcastCenter } from './broadcast/BroadcastCenter';
-import type { ConsoleCameraState } from './broadcast/PreFlightModal';
 import type { CreatorRates, StudioOverview } from '../api/resources';
 
 /**
@@ -70,24 +69,15 @@ export function ConsolePanels({
   tab,
   overview,
   rates,
-  previewStream,
-  cameraState,
 }: {
   tab: ConsoleTab;
   overview: StudioOverview | null;
   rates: CreatorRates | null;
-  previewStream: MediaStream | null;
-  cameraState: ConsoleCameraState;
 }) {
   return (
     <div className="studio-console__panel" role="tabpanel">
       {tab === 'broadcast' ? (
-        <BroadcastCenter
-          overview={overview}
-          rates={rates}
-          previewStream={previewStream}
-          cameraState={cameraState}
-        />
+        <BroadcastCenter overview={overview} rates={rates} />
       ) : null}
       {tab === 'content' ? (
         <div className="studio-console__grid">

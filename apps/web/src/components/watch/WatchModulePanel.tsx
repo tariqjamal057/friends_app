@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BadgeCheck, Clapperboard, Image as ImageIcon, UserRound, X } from 'lucide-react';
-import { clockLabel } from '@friend-live/ui';
+import { clockLabel, CreatorGoalPill } from '@friend-live/ui';
 import type { CreatorProfile, CreatorVideo } from '@friend-live/contracts';
 import { contentApi, resolveMediaUrl } from '../../api/resources';
 import { useApi } from '../../lib/useApi';
@@ -54,6 +54,9 @@ export function WatchModulePanel({ creator, title, onViewProfile, onPlayVideo }:
 
   const videoList = videos ?? [];
   const photoList = photos ?? [];
+  // Already on the CreatorProfile the panel was handed, so surfacing the goal
+  // here costs no extra request.
+  const goal = creator.goal;
 
   return (
     <>
@@ -153,6 +156,11 @@ export function WatchModulePanel({ creator, title, onViewProfile, onPlayVideo }:
                     )}
                     {typeof video.durationSec === 'number' ? (
                       <span className="fl-watch__panel-duration">{clockLabel(video.durationSec)}</span>
+                    ) : null}
+                    {goal ? (
+                      <span className="fl-watch__panel-tile-goal">
+                        <CreatorGoalPill label={goal.label} target={goal.target} raised={goal.raised} />
+                      </span>
                     ) : null}
                   </button>
                 ))}

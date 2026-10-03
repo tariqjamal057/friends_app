@@ -9,6 +9,7 @@ import { CategoriesModule } from './categories/categories.module';
 import { BotsModule } from './bots/bots.module';
 import { CreatorContentModule } from './creator-content/creator-content.module';
 import { CreatorFeedModule } from './creator-feed/creator-feed.module';
+import { CreatorGoalModule } from './creator-goal/creator-goal.module';
 import { CallsModule } from './calls/calls.module';
 import { ChatModule } from './chat/chat.module';
 import { ChatRequestsModule } from './chat-requests/chat-requests.module';
@@ -52,6 +53,7 @@ import { UploadsModule } from './uploads/uploads.module';
     CategoriesModule,
     CreatorContentModule,
     CreatorFeedModule,
+    CreatorGoalModule,
     BotsModule,
     ReferralModule,
     StreamsModule,

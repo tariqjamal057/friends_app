@@ -2,21 +2,24 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
+  CreatorGoalBar,
   ErrorState,
   ReportDialog,
   Skeleton,
   Tabs,
   useToast,
 } from '@friend-live/ui';
-import type { CreatorPhoto, CreatorStatus, CreatorVideo } from '@friend-live/contracts';
+import type { CreatorGoal, CreatorPhoto, CreatorStatus, CreatorVideo } from '@friend-live/contracts';
 import { conversationsApi, contentApi, reportsApi, safetyApi, usersApi } from '../api/resources';
 import { useApi } from '../lib/useApi';
 import { usePresence } from '../lib/presence';
 import { CreatorMemberships } from '../components/CreatorMemberships';
 import { CreatorCalls } from '../components/CreatorCalls';
 import { CreatorAboutPanel } from '../components/creator/CreatorAboutPanel';
+import { CreatorTipsPanel } from '../components/creator/CreatorTipsPanel';
 import { CreatorVideosTab, CreatorPhotosTab } from '../components/creator/CreatorMediaGrid';
 import { CreatorProfileHeader } from '../components/creator/CreatorProfileHeader';
+import { GoalSupportDialog } from '../components/creator/GoalSupportDialog';
 
 type ProfileTab = 'profile' | 'videos' | 'photos';
 
@@ -44,6 +47,12 @@ export function CreatorProfilePage() {
   const { subscribe, statusOf } = usePresence();
   const [reportOpen, setReportOpen] = useState(false);
   const [tab, setTab] = useState<ProfileTab>('profile');
+  // The goal arrives on the profile, but a contribution changes it — hold a
+  // local override so the bar moves the instant a viewer supports it rather
+  // than waiting on a refetch.
+  const [goalOverride, setGoalOverride] = useState<CreatorGoal | null>(null);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const goal = goalOverride ?? data?.goal ?? null;
 
   useEffect(() => {
     if (data) subscribe([data.userId]);
@@ -155,7 +164,25 @@ export function CreatorProfilePage() {
                   </p>
                 </div>
               </article>
+              {goal ? (
+                <article className="fl-card">
+                  <div className="fl-card__body">
+                    <CreatorGoalBar
+                      heading="Current goal"
+                      label={goal.label}
+                      target={goal.target}
+                      raised={goal.raised}
+                      action={
+                        <Button size="sm" onClick={() => setSupportOpen(true)}>
+                          Support this goal
+                        </Button>
+                      }
+                    />
+                  </div>
+                </article>
+              ) : null}
               <CreatorMemberships creatorId={data.userId} />
+              <CreatorTipsPanel creatorId={data.userId} />
             </aside>
           </div>
         ) : null}
@@ -167,6 +194,8 @@ export function CreatorProfilePage() {
             error={videosError ?? undefined}
             resolveUrl={(path) => path}
             onRetry={refetchVideos}
+            goal={goal}
+            onSupportGoal={() => setSupportOpen(true)}
           />
         ) : null}
 
@@ -202,6 +231,17 @@ export function CreatorProfilePage() {
           await reportsApi.create({ targetType: 'user', targetId: data.userId, ...payload });
         }}
       />
+
+      {goal ? (
+        <GoalSupportDialog
+          open={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          creatorId={data.userId}
+          creatorName={data.displayName}
+          goal={goal}
+          onSupported={setGoalOverride}
+        />
+      ) : null}
     </div>
   );
 }

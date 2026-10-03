@@ -21,6 +21,7 @@ import type {
   LedgerReason,
   TransactionFilter,
   GiftCatalogItem,
+  CreatorTips,
   PrivateSession,
   Membership,
   MembershipPlan,
@@ -43,6 +44,7 @@ import type {
   SupportTicketDto,
   SupportMessageDto,
   ScheduledCall,
+  CreatorGoal,
   CreatorVideo,
   CreatorPhoto,
   CreatorAlbum,
@@ -54,6 +56,12 @@ export const contentApi = {
   photos: (creatorId: string) => api.get<CreatorPhoto[]>(`/creators/${creatorId}/photos`),
   albums: (creatorId: string) => api.get<CreatorAlbum[]>(`/creators/${creatorId}/albums`),
   viewVideo: (videoId: string) => api.post<{ ok: boolean }>(`/creators/videos/${videoId}/view`),
+};
+
+/** Contributing to a creator's goal — works with no live room attached. */
+export const goalApi = {
+  support: (creatorId: string, amountTokens: number) =>
+    api.post<{ goal: CreatorGoal }>(`/creators/${creatorId}/goal-support`, { amountTokens }),
 };
 
 export const callsApi = {
@@ -192,6 +200,8 @@ export const paymentsApi = {
 
 export const giftsApi = {
   catalog: () => api.get<GiftCatalogItem[]>('/gifts/catalog'),
+  /** Recent tips a creator has received — the public feed on their profile. */
+  creatorTips: (creatorId: string) => api.get<CreatorTips>(`/creators/${creatorId}/tips`),
 };
 
 export const sessionsApi = {

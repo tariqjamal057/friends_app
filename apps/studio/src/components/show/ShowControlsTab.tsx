@@ -30,13 +30,10 @@ const TOYS = [
  */
 export function ShowControlsTab({
   settings,
-  tokensToday,
   onSaved,
   onOpenTipMenu,
 }: {
   settings: ShowSettingsDoc;
-  /** Creator earnings since midnight — the goal bar climbs with real money. */
-  tokensToday: number;
   onSaved: () => void;
   onOpenTipMenu: () => void;
 }) {
@@ -65,11 +62,13 @@ export function ShowControlsTab({
     }
   }
 
-  // The goal bar tracks today's actual earnings, so it climbs on its own
-  // instead of showing a number the creator typed twice.
+  // Progress comes from the same earnings rollups the viewers' bar reads, so
+  // the host sees exactly what the audience sees rather than a session-only
+  // figure that resets at midnight.
+  const goalRaised = settings.showGoalRaised ?? 0;
   const raisedPct =
     draft.showGoalTokens > 0
-      ? Math.min(100, Math.round((tokensToday / draft.showGoalTokens) * 100))
+      ? Math.min(100, Math.round((goalRaised / draft.showGoalTokens) * 100))
       : 0;
 
   return (
@@ -97,7 +96,7 @@ export function ShowControlsTab({
                 <span style={{ width: `${raisedPct}%` }} />
               </div>
               <p>
-                {tokensToday.toLocaleString()} / {draft.showGoalTokens.toLocaleString()} tokens today
+                {goalRaised.toLocaleString()} / {draft.showGoalTokens.toLocaleString()} tokens raised
               </p>
             </div>
           ) : null}

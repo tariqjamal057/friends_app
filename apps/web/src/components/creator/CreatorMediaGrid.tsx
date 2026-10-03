@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { CreatorPhoto, CreatorVideo } from '@friend-live/contracts';
-import { Button, EmptyState, ErrorState, Skeleton } from '@friend-live/ui';
+import type { CreatorGoal, CreatorPhoto, CreatorVideo } from '@friend-live/contracts';
+import { Button, CreatorGoalBar, CreatorGoalPill, EmptyState, ErrorState, Skeleton } from '@friend-live/ui';
 
 function formatViews(views: number): string {
   return views >= 1000 ? `${(views / 1000).toFixed(1)}K` : String(views);
@@ -13,12 +13,18 @@ export function CreatorVideosTab({
   error,
   resolveUrl,
   onRetry,
+  goal,
+  onSupportGoal,
 }: {
   videos?: CreatorVideo[];
   loading: boolean;
   error?: string;
   resolveUrl: (path: string) => string;
   onRetry: () => void;
+  /** The creator's running goal, when they have one. */
+  goal?: CreatorGoal | null;
+  /** Opens the support dialog. Omitted hides the goal affordance entirely. */
+  onSupportGoal?: () => void;
 }) {
   const [playing, setPlaying] = useState<CreatorVideo | null>(null);
 
@@ -37,6 +43,17 @@ export function CreatorVideosTab({
             >
               <span className="fl-creator-media__frame">
                 <img src={video.thumbnailUrl ?? resolveUrl(video.url)} alt={video.title} />
+                {/* The whole tile is a button, so the goal rides along as a
+                    non-interactive overlay rather than nesting a second one. */}
+                {goal ? (
+                  <span className="fl-creator-media__goal">
+                    <CreatorGoalPill
+                      label={goal.label}
+                      target={goal.target}
+                      raised={goal.raised}
+                    />
+                  </span>
+                ) : null}
               </span>
               <span className="fl-creator-media__title">{video.title}</span>
               <span className="fl-creator-media__meta">{formatViews(video.views)} views</span>
@@ -60,6 +77,21 @@ export function CreatorVideosTab({
               className="fl-creator-player__video"
               playsInline
             />
+            {goal ? (
+              <CreatorGoalBar
+                className="fl-creator-player__goal"
+                label={goal.label}
+                target={goal.target}
+                raised={goal.raised}
+                action={
+                  onSupportGoal ? (
+                    <Button size="sm" onClick={onSupportGoal}>
+                      Support this goal
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : null}
             <Button variant="secondary" onClick={() => setPlaying(null)}>
               Close
             </Button>

@@ -2,12 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { CreatorTips } from '@friend-live/contracts';
 import { PrismaService } from '../prisma/prisma.module';
 import { LedgerService } from '../wallet/ledger.service';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
 import { InternalEvent } from '../common/events';
 import { parseTipAmounts, type TipAmountOption } from '../studio/studio.service';
+
+/** How many tips the public profile feed shows. */
+const CREATOR_TIP_FEED_SIZE = 20;
 
 @Injectable()
 export class GiftsService {
@@ -22,6 +26,53 @@ export class GiftsService {
       where: { active: true },
       orderBy: { sortOrder: 'asc' },
     });
+  }
+
+  /**
+   * The tips a creator has received, newest first, for the public feed on their
+   * profile. Sponsors are named: the same `displayName` the live room already
+   * broadcasts on `gift:received`, so nothing is disclosed here that a viewer
+   * standing in the room could not already see.
+   *
+   * Accounts with no chosen name are labelled generically rather than falling
+   * back to an email local-part — this list is public, and an address fragment
+   * is more than someone agreed to publish by tapping "tip".
+   */
+  async creatorTips(creatorId: string): Promise<CreatorTips> {
+    const rows = await this.prisma.gift.findMany({
+      where: { recipientId: creatorId },
+      orderBy: { createdAt: 'desc' },
+      take: CREATOR_TIP_FEED_SIZE,
+      include: {
+        gift: { select: { name: true, iconUrl: true } },
+        sender: { select: { displayName: true, avatarUrl: true } },
+      },
+    });
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        senderId: row.senderId,
+        senderName: row.sender.displayName?.trim() || 'A fan',
+        senderAvatarUrl: row.sender.avatarUrl ?? null,
+        giftName: this.tipLabel(row),
+        iconUrl: row.gift?.iconUrl ?? null,
+        amountTokens: row.amountTokens,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * What to call a tip in a list. Only a catalogue gift has a real name —
+   * custom tip amounts and goal contributions both store a null `giftId`, so
+   * they are named for what they are rather than left blank.
+   */
+  private tipLabel(row: { gift: { name: string } | null; roomId: string | null; conversationId: string | null }): string {
+    if (row.gift) return row.gift.name;
+    // No room and no conversation: sent from a profile or a VOD, which is only
+    // possible via the goal-support endpoint.
+    if (!row.roomId && !row.conversationId) return 'Goal contribution';
+    return 'Tip';
   }
 
   /**

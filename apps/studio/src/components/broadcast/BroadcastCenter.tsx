@@ -21,7 +21,7 @@ import { useBroadcastReadiness } from '../../lib/useBroadcastReadiness';
 import { useGoLive } from '../../lib/useGoLive';
 import { Panel } from '../ShowSettingsPrimitives';
 import { ReadinessRing } from './ReadinessRing';
-import { PreFlightModal, type ConsoleCameraState } from './PreFlightModal';
+import { PreFlightModal } from './PreFlightModal';
 
 /**
  * The Broadcast Center — the studio's landing surface, and the answer to
@@ -38,12 +38,9 @@ import { PreFlightModal, type ConsoleCameraState } from './PreFlightModal';
 export interface BroadcastCenterProps {
   overview: StudioOverview | null;
   rates: CreatorRates | null;
-  /** The console's pre-warmed camera stream, so pre-flight previews for free. */
-  previewStream: MediaStream | null;
-  cameraState: ConsoleCameraState;
 }
 
-export function BroadcastCenter({ overview, rates, previewStream, cameraState }: BroadcastCenterProps) {
+export function BroadcastCenter({ overview, rates }: BroadcastCenterProps) {
   const { steps, done, total, percent, groups, stats, languages, loading } =
     useBroadcastReadiness(overview, rates);
   const { goLive, starting, error: goLiveError } = useGoLive();
@@ -189,8 +186,6 @@ export function BroadcastCenter({ overview, rates, previewStream, cameraState }:
         onClose={() => setPreflightOpen(false)}
         percent={percent}
         liveTitle={liveRoom?.title ?? null}
-        previewStream={previewStream}
-        cameraState={cameraState}
         languages={languages}
         starting={starting}
         error={goLiveError}

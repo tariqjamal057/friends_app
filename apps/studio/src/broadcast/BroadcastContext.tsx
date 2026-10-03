@@ -83,6 +83,18 @@ export interface BroadcastContextValue {
   toggleMic: () => void;
   toggleCamera: () => void;
   /**
+   * Take ownership of a stream that was opened elsewhere — the pre-flight
+   * setup page grabs camera and mic in one prompt and hands the result here,
+   * so arriving in the live room needs no second permission request.
+   */
+  adoptStream: (stream: MediaStream) => void;
+  /**
+   * Drop a stream that was adopted but never broadcast (the creator backed out
+   * of "Go live now"). Releases the devices without touching room state, which
+   * `stop` would.
+   */
+  releaseStream: () => void;
+  /**
    * Send a chat message. Without a target room it goes to the primary chat
    * room; panels for secondary chats pass their own room id.
    */
@@ -378,7 +390,23 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const ensureStream = useCallback(async (video: boolean) => {
-    if (localStreamRef.current) return localStreamRef.current;
+    const existing = localStreamRef.current;
+    if (existing) {
+      // An adopted stream can be dead by the time we attach (the OS revoked
+      // the grant), and an audio-only room must not leave the camera light on.
+      // Never re-enable: a creator who muted their camera keeps it muted across
+      // a room switch.
+      const tracks = existing.getTracks();
+      const live = tracks.filter((t) => t.readyState === 'live');
+      if (live.length > 0) {
+        if (!video) existing.getVideoTracks().forEach((t) => { t.enabled = false; });
+        setCameraEnabled(existing.getVideoTracks().some((t) => t.enabled));
+        return existing;
+      }
+      tracks.forEach((t) => t.stop());
+      localStreamRef.current = null;
+      setPreviewStream(null);
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error(
         'Camera and microphone access requires a secure context (HTTPS or localhost). ' +
@@ -386,9 +414,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
           'and add this origin, or open the app through an HTTPS tunnel.',
       );
     }
-    // The console page pre-warms the camera and releases it on unmount; a
-    // broadcast start that races that release can be rejected by the OS.
-    // One short retry absorbs the handoff.
+    // One short retry absorbs a device still held by the tab we are handing off
+    // from, which the OS rejects a fresh request for.
     const grab = () =>
       navigator.mediaDevices.getUserMedia({ video, audio: true }).then((stream) => {
         localStreamRef.current = stream;
@@ -650,6 +677,25 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     setCameraEnabled(track.enabled);
   }, []);
 
+  // The setup page opened the devices so the creator could see themselves and
+  // be told, before going live, whether the browser is blocking anything. Hand
+  // that capture over rather than asking again — one prompt, then on air.
+  const adoptStream = useCallback((stream: MediaStream) => {
+    const previous = localStreamRef.current;
+    if (previous && previous !== stream) previous.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = stream;
+    setPreviewStream(stream);
+    setMicEnabled(stream.getAudioTracks().some((t) => t.enabled));
+    setCameraEnabled(stream.getVideoTracks().some((t) => t.enabled));
+    setError(null);
+  }, []);
+
+  const releaseStream = useCallback(() => {
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    setPreviewStream(null);
+  }, []);
+
   const sendMessage = useCallback((content: string, targetRoomId?: string) => {
     const roomId =
       targetRoomId ?? chatRoomIdRef.current ?? activeRoomIdRef.current;
@@ -795,6 +841,8 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     togglePause,
     toggleMic,
     toggleCamera,
+    adoptStream,
+    releaseStream,
     sendMessage,
     joinChatRoom,
     leaveChatRoom,

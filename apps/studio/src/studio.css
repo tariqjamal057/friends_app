@@ -144,7 +144,6 @@
 .studio-availability:disabled { opacity: .7; cursor: progress; }
 
 .studio-launchpad { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 50% 42%, #2a2136 0%, #17111f 46%, #0d0912 100%); }
-.studio-launchpad__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; filter: saturate(1.05); }
 .studio-launchpad__scrim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, rgba(18, 13, 24, 0) 0%, rgba(18, 13, 24, .5) 58%, rgba(18, 13, 24, .85) 100%); }
 .studio-launchpad__content { position: relative; display: flex; align-items: center; flex-direction: column; gap: 15px; padding: 34px 22px; text-align: center; }
 .studio-launchpad__content h1 { margin: 0; color: #fff; font-family: var(--fl-font-display); font-size: clamp(20px, 2.4vw, 27px); letter-spacing: -.03em; line-height: 1.1; }

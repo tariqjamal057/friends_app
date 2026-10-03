@@ -60,10 +60,14 @@ Gates: `isLive() = stateRef !== 'ended'`, `inActiveRoom(roomId)`, `inChatRoom(ro
 ### Media primitives
 - `ensureDevice(roomId)` — `new Device()` + ack `rtc:getRouterRtpCapabilities` +
   `device.load`; reused across rooms (a device is room-independent).
-- `ensureStream(video)` — reuse `localStreamRef` if present (no re-prompt of permissions);
-  secure-context guard (same HTTPS/`chrome://flags` message as web); **one retry after 350 ms**
-  — the console page pre-warms the camera and releases it on unmount; a start that races that
-  release gets rejected by the OS.
+- `ensureStream(video)` — reuse `localStreamRef` if present (no re-prompt of permissions; a dead
+  adopted stream is discarded and re-grabbed, and an audio-only room disables the video track
+  without re-enabling one the creator muted); secure-context guard (same HTTPS/`chrome://flags`
+  message as web); **one retry after 350 ms** — absorbs a device still held by the tab being
+  handed off from.
+- `adoptStream(stream)` / `releaseStream()` — the pre-flight setup page opens camera + mic in one
+  prompt and hands the capture over, so arriving in the live room never asks again; `releaseStream`
+  gives the devices back if the creator backs out of "Go live now".
 - `createSendTransport(roomId, device)` — ack `rtc:createTransport {direction:'producer'}` →
   `createSendTransport`; wires `connect` → `rtc:connectTransport` and `produce` →
   `rtc:produce { kind, rtpParameters }` (ack `{ id: producerId }`).
@@ -229,5 +233,7 @@ joiners. Every failure is swallowed — a nicety must never break the join hands
 
 ## 7. Other studio pages
 
-- `ConsolePage` (`/`): pre-warm camera preview, go-live card (`useGoLive`), live rooms list.
+- `ConsolePage` (`/`): go-live card (`useGoLive`) over a gradient launchpad, live rooms list. It
+  never calls `getUserMedia` — the creator's camera light only comes on from the pre-flight
+  setup page (`PreFlightModal`, broadcast tab → "Set up broadcast") or the live room itself.
 - `SessionsPage`, `SchedulePage`: rates, requests, scheduled calls (`callsApi.mine` etc.).

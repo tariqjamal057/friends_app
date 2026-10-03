@@ -26,8 +26,8 @@ export function App() {
           <Route path="/live/:roomId?/session/:sessionId" element={<SessionCallPage />} />
           <Route path="/settings/profile" element={<ProfileSettingsPage />} />
 
-          {/* Legacy deep links land on their console tab. */}
-          <Route path="/go-live" element={<Navigate to="/" replace />} />
+          {/* Legacy deep links land on their console tab. `/go-live` and the
+              rest of the old console paths fall through to the catch-all. */}
           <Route path="/streams" element={<Navigate to="/" replace />} />
           <Route path="/schedule" element={<Navigate to="/" replace />} />
           <Route path="/notifications" element={<Navigate to="/" replace />} />

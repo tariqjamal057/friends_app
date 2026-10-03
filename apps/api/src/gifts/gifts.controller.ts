@@ -19,6 +19,16 @@ export class GiftsController {
     return this.gifts.catalog();
   }
 
+  /**
+   * Recent tips a creator has received. Public, like the rest of the profile —
+   * supporters are named, matching what the live room already broadcasts, so
+   * this adds no disclosure beyond what a viewer in the room can see.
+   */
+  @Get('creators/:id/tips')
+  creatorTips(@Param('id') creatorId: string) {
+    return this.gifts.creatorTips(creatorId);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('streams/:id/gift')
   send(

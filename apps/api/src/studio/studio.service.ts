@@ -1,19 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
-import type { CreatorEarnings, LedgerReason } from '@friend-live/contracts';
+import type { CreatorEarnings } from '@friend-live/contracts';
 import type { ChatAudienceMode } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
 import { PresenceService } from '../presence/presence.module';
+import { readCreatorGoal, CREATOR_EARNINGS_REASONS } from '../creator-goal/read-goal';
 import { AppError } from '../common/app-error';
 import { ErrorCode } from '../common/error-codes';
-
-/** Reasons that pay a creator, mirroring `CREATOR_REVENUE` in the ledger. */
-const CREATOR_EARNINGS_REASONS: LedgerReason[] = [
-  'gift',
-  'private_session',
-  'membership',
-  'group_room',
-];
 
 export interface TipAmountOption {
   amountTokens: number;
@@ -360,6 +353,9 @@ export class StudioService {
         detail: 'Only creators can access the studio.',
       });
     }
+    // The same read the fan-facing profile uses, so the host's Goal card and
+    // the bar viewers see can never disagree about what has been raised.
+    const goal = await readCreatorGoal(this.prisma, profile);
     return {
       // The public / private activity lists are the same fields onboarding fills.
       publicActivities: profile.interestedIn,
@@ -375,6 +371,8 @@ export class StudioService {
       todayTopic: profile.todayTopic,
       showGoalLabel: profile.showGoalLabel,
       showGoalTokens: profile.showGoalTokens,
+      showGoalStartedAt: profile.showGoalStartedAt,
+      showGoalRaised: goal?.raised ?? 0,
       xAutopost: profile.xAutopost,
       recordPublic: profile.recordPublic,
       recordPrivate: profile.recordPrivate,
@@ -408,6 +406,12 @@ export class StudioService {
       interactiveToyProvider?: string;
     },
   ) {
+    // A goal's progress is measured from `showGoalStartedAt` forward, so the
+    // stamp has to be set the moment a goal goes from "none" to "running".
+    // Renaming or re-targeting an existing goal must NOT move it, or a wording
+    // tweak would wipe out everything fans have already contributed.
+    const goalStart = await this.goalStartStamp(userId, input.showGoalTokens);
+
     await this.prisma.creatorProfile.update({
       where: { userId },
       data: {
@@ -422,6 +426,7 @@ export class StudioService {
         ...(input.todayTopic !== undefined ? { todayTopic: input.todayTopic } : {}),
         ...(input.showGoalLabel !== undefined ? { showGoalLabel: input.showGoalLabel } : {}),
         ...(input.showGoalTokens !== undefined ? { showGoalTokens: input.showGoalTokens } : {}),
+        ...(goalStart !== undefined ? { showGoalStartedAt: goalStart } : {}),
         ...(input.xAutopost !== undefined ? { xAutopost: input.xAutopost } : {}),
         ...(input.recordPublic !== undefined ? { recordPublic: input.recordPublic } : {}),
         ...(input.recordPrivate !== undefined ? { recordPrivate: input.recordPrivate } : {}),
@@ -434,6 +439,36 @@ export class StudioService {
     // Show settings are read straight from this response by the studio, so
     // returning the fresh card saves the client a second round trip.
     return this.showSettings(userId);
+  }
+
+  /**
+   * When to write `showGoalStartedAt`, or undefined to leave it alone.
+   *
+   * The stamp is only ever (re)written on the edge where a goal comes into
+   * existence: a target going from 0 to positive. Keeping it pinned there is
+   * what stops "edit the label, lose all progress" — a label-only save returns
+   * undefined and the original start survives.
+   */
+  private async goalStartStamp(
+    userId: string,
+    nextTokens?: number,
+  ): Promise<Date | null | undefined> {
+    if (nextTokens === undefined) return undefined;
+    if (nextTokens <= 0) {
+      // Clearing the goal drops the stamp too, so a later goal genuinely
+      // starts fresh instead of inheriting this one's run.
+      return null;
+    }
+    const profile = await this.prisma.creatorProfile.findUnique({
+      where: { userId },
+      select: { showGoalTokens: true, showGoalStartedAt: true },
+    });
+    // No prior goal, or one that never got a stamp (rows written before the
+    // column existed): start counting from now.
+    if (!profile || profile.showGoalTokens <= 0 || !profile.showGoalStartedAt) {
+      return new Date();
+    }
+    return undefined;
   }
 
   /**

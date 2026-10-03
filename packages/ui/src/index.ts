@@ -18,6 +18,7 @@ export * from './components/ChatMessage';
 export * from './components/ConfirmationDialog';
 export * from './components/Countdown';
 export * from './components/CreatorCard';
+export * from './components/CreatorGoalBar';
 export * from './components/CreatorStatusBadge';
 export * from './components/CurrencyInput';
 export * from './components/DataTable';

@@ -14,6 +14,7 @@ import {
 import {
   Button,
   Countdown,
+  CreatorGoalBar,
   ErrorState,
   InsufficientBalanceDialog,
   LiveChatLine,
@@ -27,7 +28,7 @@ import {
   type LiveChatTier,
 } from '@friend-live/ui';
 import { ApiClientError } from '@friend-live/contracts/client';
-import type { CreatorProfile, CreatorVideo, Message, Room } from '@friend-live/contracts';
+import type { CreatorGoal, CreatorProfile, CreatorVideo, Message, Room } from '@friend-live/contracts';
 import type { ChatRequestStatus } from '../api/resources';
 import {
   categoryFeedApi,
@@ -54,6 +55,7 @@ import { WatchRail } from '../components/watch/WatchRail';
 import { WatchCategoryTiles } from '../components/watch/WatchCategoryTiles';
 import { WatchRoomTile, WatchCreatorTile } from '../components/watch/WatchTiles';
 import { WatchElapsed } from '../components/watch/WatchElapsed';
+import { GoalSupportDialog } from '../components/creator/GoalSupportDialog';
 
 type ChatTab = 'public' | 'private';
 type Tray = 'gift' | 'mode' | null;
@@ -161,6 +163,9 @@ export function LiveRoomPage() {
   const [pendingSession, setPendingSession] = useState<{ id: string; type: SessionKind } | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState<CreatorVideo | null>(null);
+  const [goalOverride, setGoalOverride] = useState<CreatorGoal | null>(null);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const goal = goalOverride ?? creatorProfile?.goal ?? null;
 
   useEffect(() => {
     setFollowing(Boolean(creatorProfile?.isFollowing));
@@ -938,9 +943,33 @@ export function LiveRoomPage() {
             <p className="fl-muted" style={{ margin: 0 }}>
               {videoPlaying.views.toLocaleString()} views
             </p>
+            {goal ? (
+              <CreatorGoalBar
+                heading="Current goal"
+                label={goal.label}
+                target={goal.target}
+                raised={goal.raised}
+                action={
+                  <Button size="sm" onClick={() => setSupportOpen(true)}>
+                    Support this goal
+                  </Button>
+                }
+              />
+            ) : null}
           </div>
         ) : null}
       </Modal>
+
+      {goal && room ? (
+        <GoalSupportDialog
+          open={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          creatorId={room.creatorId}
+          creatorName={creatorName}
+          goal={goal}
+          onSupported={setGoalOverride}
+        />
+      ) : null}
     </div>
   );
 }

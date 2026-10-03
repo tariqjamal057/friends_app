@@ -1,12 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Camera, IndianRupee, Radio, Users, Wifi } from 'lucide-react';
-import { VideoSurface } from '@friend-live/ui';
+import { ArrowRight, IndianRupee, Radio, Users, Wifi } from 'lucide-react';
 import { useGoLive } from '../lib/useGoLive';
 import { useApi } from '../lib/useApi';
 import { studioApi } from '../api/resources';
 import { ConsolePanels, ConsoleTabs, normalizeTab, type ConsoleTab } from '../components/ConsoleTabs';
-import { CAMERA_LABEL, type ConsoleCameraState } from '../components/broadcast/PreFlightModal';
 
 export function ConsolePage() {
   const { goLive, starting, error: goLiveError } = useGoLive();
@@ -14,37 +11,6 @@ export function ConsolePage() {
   const { data: rates } = useApi(() => studioApi.rates());
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = normalizeTab(searchParams.get('tab'));
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-  const [cameraState, setCameraState] = useState<ConsoleCameraState>('warming');
-
-  // Warm the camera behind the button so the click lands on air instantly.
-  // The broadcast pipeline requests its own stream once we navigate through.
-  useEffect(() => {
-    const media = navigator.mediaDevices;
-    if (!media?.getUserMedia) {
-      setCameraState('blocked');
-      return;
-    }
-    let stream: MediaStream | null = null;
-    let cancelled = false;
-    media
-      .getUserMedia({ video: true, audio: false })
-      .then((s) => {
-        if (cancelled) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        setCameraState('ready');
-        setCameraStream(s);
-      })
-      .catch(() => setCameraState('blocked'));
-    return () => {
-      cancelled = true;
-      stream?.getTracks().forEach((t) => t.stop());
-      setCameraStream(null);
-    };
-  }, []);
 
   const liveRoom = overview?.liveRoom ?? null;
   const setTab = (next: ConsoleTab) => setSearchParams({ tab: next }, { replace: true });
@@ -69,7 +35,6 @@ export function ConsolePage() {
             </div>
             <div className="studio-broadcast__cam">
               <div className="studio-launchpad">
-                <VideoSurface stream={cameraStream} muted className="studio-launchpad__video" />
                 <div className="studio-launchpad__scrim" aria-hidden="true" />
                 <div className="studio-launchpad__content">
                   {liveRoom ? (
@@ -102,7 +67,6 @@ export function ConsolePage() {
                       ) : null}
                       <div className="studio-launchpad__status">
                         <span><Wifi size={13} strokeWidth={1.8} aria-hidden="true" /> Studio online</span>
-                        <span><Camera size={13} strokeWidth={1.8} aria-hidden="true" /> {CAMERA_LABEL[cameraState]}</span>
                         <span>
                           <IndianRupee size={13} strokeWidth={1.8} aria-hidden="true" />
                           {rates && rates.groupRoomPriceTokens > 0 ? `Pricing saved · ${rates.groupRoomPriceTokens} tokens` : 'Default pricing set'}
@@ -137,13 +101,7 @@ export function ConsolePage() {
       ) : null}
 
       <ConsoleTabs value={tab} onChange={setTab} />
-      <ConsolePanels
-        tab={tab}
-        overview={overview}
-        rates={rates}
-        previewStream={cameraStream}
-        cameraState={cameraState}
-      />
+      <ConsolePanels tab={tab} overview={overview} rates={rates} />
     </div>
   );
 }
