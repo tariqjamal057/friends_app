@@ -496,8 +496,8 @@ export function BroadcasterRoomPage() {
             onTogglePause={togglePause}
             onToggleFullscreen={toggleFullscreen}
             onSimulateReconnect={simulateReconnect}
-            avatarUrl={user.avatarUrl ?? null}
-            creatorName={user.displayName ?? null}
+            avatarUrl={user?.avatarUrl ?? null}
+            creatorName={user?.displayName ?? undefined}
           >
             {error ? (
               <div className="studio-deck__reconnect" role="alert">

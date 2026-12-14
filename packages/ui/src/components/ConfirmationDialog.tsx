@@ -6,8 +6,8 @@ export interface ConfirmationDialogProps {
   open: boolean;
   title?: string;
   /** Token price — pass 0 for non-purchase confirmations. */
-  price: number;
-  balance: number;
+  price?: number;
+  balance?: number;
   loading?: boolean;
   confirmLabel?: string;
   onConfirm: () => void;
@@ -30,7 +30,7 @@ export function ConfirmationDialog({
   onCancel,
   children,
 }: ConfirmationDialogProps) {
-  const afterBalance = balance - price;
+  const afterBalance = (balance ?? 0) - (price ?? 0);
   const insufficient = afterBalance < 0;
   const generic = Boolean(children);
   return (
@@ -51,11 +51,11 @@ export function ConfirmationDialog({
         <div className="fl-stack">
           <div className="fl-row" style={{ justifyContent: 'space-between' }}>
             <span style={{ color: 'var(--fl-neutral-500)' }}>Price</span>
-            <strong>{price.toLocaleString()} tokens</strong>
+            <strong>{(price ?? 0).toLocaleString()} tokens</strong>
           </div>
           <div className="fl-row" style={{ justifyContent: 'space-between' }}>
             <span style={{ color: 'var(--fl-neutral-500)' }}>Current balance</span>
-            <strong>{balance.toLocaleString()} tokens</strong>
+            <strong>{(balance ?? 0).toLocaleString()} tokens</strong>
           </div>
           <div className="fl-row" style={{ justifyContent: 'space-between' }}>
             <span style={{ color: 'var(--fl-neutral-500)' }}>Balance after</span>

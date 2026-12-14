@@ -680,6 +680,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       try {
         const newStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         const newAudio = newStream.getAudioTracks()[0];
+        if (!newAudio) return;
         stream.addTrack(newAudio);
         setPreviewStream(stream);
         const transport = sendTransportRef.current;
@@ -709,6 +710,7 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
       try {
         const newStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         const newVideo = newStream.getVideoTracks()[0];
+        if (!newVideo) return;
         stream.addTrack(newVideo);
         setPreviewStream(stream);
         const transport = sendTransportRef.current;
