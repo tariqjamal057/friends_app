@@ -25,8 +25,10 @@ export function StudioShell() {
   const location = useLocation();
   const socket = useSocket();
   const { toast } = useToast();
-  const { goLive, starting } = useGoLive();
-  const { data: overview, setData: setOverview } = useApi(() => studioApi.overview());
+  const { data: overview, setData: setOverview, refetch: refetchOverview } = useApi(
+    () => studioApi.overview(),
+  );
+  const { goLive, starting } = useGoLive(refetchOverview);
   const { activeRoomId, stop, state } = useBroadcast();
   const liveRoom = overview?.liveRoom ?? null;
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
@@ -39,7 +41,12 @@ export function StudioShell() {
   // they are inside a private group, and keeps counting when the deck is
   // scrolled out of view.
   const onAir = state === 'live' || state === 'paused' || state === 'reconnecting';
-  const startedAt = onAir ? (liveRoom?.startedAt ?? null) : null;
+  // Use the room's startedAt whenever we have a live room — the socket state
+  // can lag behind (connecting / reconnecting), which would otherwise freeze
+  // the timer at 00:00 until the broadcast context attaches.
+  const startedAt = (liveRoom?.status === 'live' || liveRoom?.status === 'paused')
+    ? liveRoom.startedAt ?? null
+    : null;
   useEffect(() => {
     if (!startedAt) {
       setElapsed('00:00');
@@ -67,11 +74,17 @@ export function StudioShell() {
 
   useEffect(() => {
     const onNotification = () => toast('New notification', 'info');
+    const onStreamStarted = () => refetchOverview();
+    const onStreamEnded = () => refetchOverview();
     socket.on('notification:new', onNotification);
+    socket.on('stream:started', onStreamStarted);
+    socket.on('stream:ended', onStreamEnded);
     return () => {
       socket.off('notification:new', onNotification);
+      socket.off('stream:started', onStreamStarted);
+      socket.off('stream:ended', onStreamEnded);
     };
-  }, [socket, toast]);
+  }, [socket, toast, refetchOverview]);
 
   useEffect(() => {
     const heartbeat = () => socket.emit('presence:heartbeat');
@@ -91,21 +104,25 @@ export function StudioShell() {
    * answer, not the overview's public room, which can differ mid-group.
    */
   const endBroadcast = async () => {
-    if (!activeRoomId || ending) return;
+    if (ending) return;
+    const roomId = activeRoomId ?? liveRoom?.id;
+    if (!roomId) return;
     if (!window.confirm('End your live stream? Your room will close for everyone.')) return;
     setEnding(true);
     try {
-      await studioApi.endStream(activeRoomId);
+      await studioApi.endStream(roomId);
+      refetchOverview();
+      toast('Broadcast ended.', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not end broadcast.', 'error');
+    } finally {
       try {
         await stop();
       } catch {
-        // The server is already ended; local media cleanup should not block.
+        // Local media cleanup must not block navigation.
       }
-      toast('Broadcast ended.', 'success');
-      navigate('/');
-    } catch (e) {
       setEnding(false);
-      toast(e instanceof Error ? e.message : 'Could not end broadcast.', 'error');
+      navigate('/');
     }
   };
 
@@ -160,7 +177,13 @@ export function StudioShell() {
               aria-busy={starting || undefined}
             >
               {liveRoom ? <RotateCcw size={14} strokeWidth={2} aria-hidden="true" /> : <Radio size={14} strokeWidth={2} aria-hidden="true" />}
-              <span>{starting ? 'Going live…' : liveRoom ? 'Return to room' : 'Go live'}</span>
+              <span>
+                {starting
+                  ? 'Going live…'
+                  : liveRoom?.status === 'live' || liveRoom?.status === 'paused'
+                    ? 'Return to room'
+                    : 'Go live'}
+              </span>
             </button>
           )}
           <ThemeToggle includeSystem={false} className="studio-theme-toggle" />

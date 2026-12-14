@@ -30,7 +30,12 @@ export function Avatar({ src, alt = '', size = 40, status = 'none' }: AvatarProp
           }}
           aria-hidden="true"
         >
-          {alt.charAt(0).toUpperCase() || '?'}
+          {alt
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((w) => w.charAt(0).toUpperCase())
+            .slice(0, 2)
+            .join('') || '?'}
         </span>
       )}
       {status !== 'none' ? (

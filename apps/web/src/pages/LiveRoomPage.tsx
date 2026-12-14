@@ -12,7 +12,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {
-  Button,
+  Avatar,
+  Badge,
   Countdown,
   CreatorGoalBar,
   ErrorState,
@@ -165,11 +166,26 @@ export function LiveRoomPage() {
   const [videoPlaying, setVideoPlaying] = useState<CreatorVideo | null>(null);
   const [goalOverride, setGoalOverride] = useState<CreatorGoal | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [hasVideo, setHasVideo] = useState(false);
   const goal = goalOverride ?? creatorProfile?.goal ?? null;
 
   useEffect(() => {
-    setFollowing(Boolean(creatorProfile?.isFollowing));
-  }, [creatorProfile?.isFollowing]);
+    const check = () => setHasVideo(Boolean(stream?.getVideoTracks().find((t) => t.readyState === 'live')));
+    check();
+    const tracks = stream?.getVideoTracks() ?? [];
+    const cleanups = tracks.map((t) => {
+      t.addEventListener('mute', check);
+      t.addEventListener('unmute', check);
+      return () => { t.removeEventListener('mute', check); t.removeEventListener('unmute', check); };
+    });
+    return () => cleanups.forEach((c) => c());
+  }, [stream]);
+
+  useEffect(() => {
+    // Only initialize follow state from the server; never overwrite the
+    // optimistic local state managed by toggleFollow().
+    if (creatorProfile?.isFollowing !== undefined) setFollowing(Boolean(creatorProfile.isFollowing));
+  }, [creatorProfile]);
 
   useEffect(() => {
     refetchGroups();
@@ -468,15 +484,34 @@ export function LiveRoomPage() {
         <div className="fl-watch__stage">
           <div className="fl-watch__video">
             {mediaVisible ? (
-              <VideoPlayer
-                stream={stream}
-                streamType="live"
-                controls="live"
-                muted={muted}
-                autoPlay
-                objectFit="cover"
-                onMutedChange={setMuted}
-              />
+              <>
+                <VideoPlayer
+                  stream={stream}
+                  streamType="live"
+                  controls="live"
+                  muted={muted}
+                  autoPlay
+                  objectFit="cover"
+                  onMutedChange={setMuted}
+                />
+                {!hasVideo && (
+                  <div
+                    className="fl-watch__no-video"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'grid',
+                      placeItems: 'center',
+                      gap: 12,
+                      background: 'rgba(0,0,0,0.35)',
+                      color: '#fff',
+                    }}
+                  >
+                    <Avatar src={creatorAvatar} alt={creatorName} size={84} status="live" />
+                    <span className="fl-watch__no-video-label">Camera off</span>
+                  </div>
+                )}
+              </>
             ) : null}
           </div>
           <div className="fl-watch__veil" aria-hidden="true" />
@@ -531,7 +566,7 @@ export function LiveRoomPage() {
             <div className="fl-watch__creator-line">
               <button type="button" className="fl-watch__creator" onClick={openProfile}>
                 <span className="fl-watch__creator-avatar">
-                  <img src={creatorAvatar} alt={creatorName} width={44} height={44} />
+                  <Avatar src={creatorAvatar} alt={creatorName} size={44} />
                   {state === 'live' ? <span className="fl-watch__live-dot" /> : null}
                 </span>
                 <span className="fl-watch__creator-copy">

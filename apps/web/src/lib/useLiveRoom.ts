@@ -57,11 +57,12 @@ export function useLiveRoom(roomId: string): LiveRoomState {
   const pendingProducersRef = useRef<string[]>([]);
   // Everything owned by the current connection generation; torn down
   // wholesale on reconnect so consumers/transports never leak.
-  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] }>({
+  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null }>({
     transports: [],
     consumers: [],
     stream: null,
     tracks: [],
+    recvTransport: null,
   });
 
   useEffect(() => {
@@ -325,29 +326,35 @@ async function consumeProducer(
   device: Device,
   roomId: string,
   producerId: string,
-  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
+  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null },
   disposedRef: { current: boolean },
   setStream: (stream: MediaStream | null) => void,
 ) {
   try {
-    const transportParams = await emitAck<msTypes.TransportOptions>(
-      socket,
-      'rtc:createTransport',
-      { roomId, direction: 'consumer' },
-    );
-    if (disposedRef.current) return;
-    const transport = device.createRecvTransport(transportParams);
-    gen.transports.push(transport);
-
-    transport.on('connect', ({ dtlsParameters }, cb, errback) => {
-      emitAck(socket, 'rtc:connectTransport', { roomId, transportId: transportParams.id, dtlsParameters })
-        .then(cb)
-        .catch(errback);
-    });
+    // Share a single recv transport across all consumers in this generation.
+    // Creating a new transport per producer causes duplicate a=mid values in
+    // the SDP answer, which Chromium rejects with InvalidAccessError.
+    let transport = gen.recvTransport;
+    if (!transport || transport.closed) {
+      const transportParams = await emitAck<msTypes.TransportOptions>(
+        socket,
+        'rtc:createTransport',
+        { roomId, direction: 'consumer' },
+      );
+      if (disposedRef.current) return;
+      transport = device.createRecvTransport(transportParams);
+      transport.on('connect', ({ dtlsParameters }, cb, errback) => {
+        emitAck(socket, 'rtc:connectTransport', { roomId, transportId: transportParams.id, dtlsParameters })
+          .then(cb)
+          .catch(errback);
+      });
+      gen.transports.push(transport);
+      gen.recvTransport = transport;
+    }
 
     const consumerParams = await emitAck<msTypes.ConsumerOptions>(socket, 'rtc:consume', {
       roomId,
-      transportId: transportParams.id,
+      transportId: transport.id,
       producerId,
       rtpCapabilities: device.rtpCapabilities,
     });

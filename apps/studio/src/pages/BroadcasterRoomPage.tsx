@@ -56,6 +56,11 @@ export function BroadcasterRoomPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  if (!roomId) {
+    // No room in URL — nothing to boot. Render an empty shell so the rest of
+    // the page doesn't crash trying to fetch /streams/undefined.
+    return null;
+  }
   // Two independent axes: which chat the deck is showing, and which settings
   // tab is open below it. Both live in the URL so a reload — or a shared
   // link — lands on the same view.
@@ -207,9 +212,12 @@ export function BroadcasterRoomPage() {
 
   useEffect(() => {
     if (bootstrappedRef.current || groupsLoading) return;
+    // Cannot resume an ended stream — wait for the creator to start a new one
+    // from StudioShell instead of attaching to a dead room.
+    if (room?.status === 'ended') return;
     bootstrappedRef.current = true;
     startBroadcast();
-  }, [groupsLoading, startBroadcast]);
+  }, [groupsLoading, startBroadcast, room]);
 
   const groupPrice = price ?? ratesData?.groupRoomPriceTokens ?? 100;
 

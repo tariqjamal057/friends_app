@@ -61,6 +61,12 @@ export const authApi = {
   async me(): Promise<PublicUser> {
     return api.get('/users/me');
   },
+  async refresh(): Promise<AuthTokens> {
+    const refresh = tokenStore.getRefresh();
+    const res = await api.post<AuthTokens>('/auth/refresh', { refreshToken: refresh });
+    tokenStore.set(res.accessToken, res.refreshToken);
+    return res;
+  },
   async logout() {
     try {
       await api.post('/auth/logout');
