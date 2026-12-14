@@ -7,6 +7,13 @@ export interface ApiState<T> {
   refetch: () => void;
 }
 
+/** Normalize any thrown value into a user-facing error string. */
+export function toErrorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  return 'An unexpected error occurred';
+}
+
 /**
  * Wraps a data-fetching function with loading / empty / error state handling.
  * Used by every page to satisfy the loading / empty / error requirement.

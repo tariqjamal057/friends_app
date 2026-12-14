@@ -16,6 +16,7 @@ export * from './components/Card';
 export * from './components/CategoryTabs';
 export * from './components/ChatMessage';
 export * from './components/ConfirmationDialog';
+export { ConfirmationDialog as ConfirmDialog } from './components/ConfirmationDialog';
 export * from './components/Countdown';
 export * from './components/CreatorCard';
 export * from './components/CreatorGoalBar';
