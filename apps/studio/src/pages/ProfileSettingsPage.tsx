@@ -166,7 +166,7 @@ export function ProfileSettingsPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [tab, setTab] = useState<ProfileTab>('profile');
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(true);
 
   const [form, setForm] = useState<ProfileForm | null>(null);
   const [savedForm, setSavedForm] = useState<ProfileForm | null>(null);
@@ -304,6 +304,15 @@ export function ProfileSettingsPage() {
     try {
       const url = await uploadFile(file);
       patch(kind === 'avatar' ? { avatarUrl: url } : { bannerUrl: url });
+      // Persist to the database immediately so the upload survives reloads.
+      await studioApi.updateProfile({
+        ...form,
+        displayName: form.displayName.trim(),
+        bio: form.bio.trim(),
+        avatarUrl: kind === 'avatar' ? url : form.avatarUrl || undefined,
+        bannerUrl: kind === 'banner' ? url : form.bannerUrl || undefined,
+      });
+      setForm((current) => (current ? { ...current, [kind === 'avatar' ? 'avatarUrl' : 'bannerUrl']: url } : current));
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Image upload failed.');
     } finally {
@@ -414,6 +423,7 @@ export function ProfileSettingsPage() {
         languages={form.languages}
         busy={uploading === 'banner'}
         onBannerUpload={(file) => void onMediaUpload('banner', file)}
+        onAvatarUpload={(file) => void onMediaUpload('avatar', file)}
         onShare={() => void shareProfile()}
       />
 

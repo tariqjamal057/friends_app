@@ -129,6 +129,8 @@ export interface VideoSurfaceProps {
   autoPlay?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** Fired when video track starts/stops producing frames (videoWidth changes). */
+  onVideoTrackChange?: (active: boolean) => void;
 }
 
 /**
@@ -136,8 +138,9 @@ export interface VideoSurfaceProps {
  * checks) that don't need full player controls. Attaches a MediaStream via
  * srcObject or a URL via src.
  */
-export function VideoSurface({ stream, src, muted = false, autoPlay = true, className, style }: VideoSurfaceProps) {
+export function VideoSurface({ stream, src, muted = false, autoPlay = true, className, style, onVideoTrackChange }: VideoSurfaceProps) {
   const ref = useRef<HTMLVideoElement>(null);
+  const prevActive = useRef(false);
 
   useEffect(() => {
     const video = ref.current;
@@ -151,6 +154,22 @@ export function VideoSurface({ stream, src, muted = false, autoPlay = true, clas
     }
     if (autoPlay) void video.play().catch(() => undefined);
   }, [stream, src, autoPlay]);
+
+  // Poll videoWidth so the parent knows when the producer actually starts or
+  // stops sending frames (track.muted / readyState don't always update).
+  useEffect(() => {
+    if (!onVideoTrackChange) return;
+    const video = ref.current;
+    if (!video) return;
+    const id = setInterval(() => {
+      const active = video.videoWidth > 0 && video.videoHeight > 0;
+      if (active !== prevActive.current) {
+        prevActive.current = active;
+        onVideoTrackChange(active);
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [onVideoTrackChange]);
 
   return <video ref={ref} muted={muted} autoPlay={autoPlay} playsInline className={className} style={style} />;
 }

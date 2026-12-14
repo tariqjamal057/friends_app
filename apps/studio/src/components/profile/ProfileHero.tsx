@@ -12,6 +12,7 @@ export interface ProfileHeroProps {
   country?: string | null;
   languages?: string[];
   busy: boolean;
+  onAvatarUpload: (file: File) => void;
   onBannerUpload: (file: File) => void;
   onShare: () => void;
 }
@@ -32,10 +33,12 @@ export function ProfileHero({
   country,
   languages,
   busy,
+  onAvatarUpload,
   onBannerUpload,
   onShare,
 }: ProfileHeroProps) {
   const fileInput = useRef<HTMLInputElement>(null);
+  const avatarFileInput = useRef<HTMLInputElement>(null);
   // The design reads "39 · India · English" as one quiet line under the name.
   const meta = [ageGroup, country, (languages ?? []).join(', ')].filter(Boolean);
 
@@ -81,13 +84,67 @@ export function ProfileHero({
 
       <div className="studio-profile-hero__identity">
         <div className="studio-profile-hero__avatar">
-          {avatarUrl ? (
-            <img src={mediaUrl(avatarUrl)} alt="" />
-          ) : (
-            <span className="studio-profile-hero__placeholder" aria-hidden="true">
-              <UserRound size={26} strokeWidth={1.6} />
-            </span>
-          )}
+          <div className="studio-profile-hero__avatar-wrap" style={{ position: 'relative', display: 'inline-block', width: "100%", height: "100%" }}>
+            {avatarUrl ? (
+              <img
+                src={mediaUrl(avatarUrl)}
+                alt=""
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  display: 'block',
+                  // borderRadius: '9999px',
+                }}
+              />
+            ) : (
+              <span className="studio-profile-hero__placeholder" aria-hidden="true">
+                <UserRound size={26} strokeWidth={1.6} />
+              </span>
+            )}
+            <button
+              type="button"
+              className="studio-profile-hero__avatar-edit"
+              disabled={busy}
+              onClick={() => avatarFileInput.current?.click()}
+              aria-label={avatarUrl ? 'Change profile photo' : 'Add profile photo'}
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 0,
+                zIndex: 3,
+                width: 30,
+                height: 30,
+                borderRadius: '9999px',
+                background: '#111827',
+                color: '#fff',
+                border: '2px solid #fbbf24',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: busy ? 'not-allowed' : 'pointer',
+                opacity: busy ? 0.4 : 1,
+                transition: 'all .18s ease',
+                // boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
+              }}
+              onMouseEnter={(e) => { if (!busy) { (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1.15)'; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 4px 12px rgba(251,191,36,0.45)'; } }}
+              onMouseLeave={(e) => { if (!busy) { (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1)'; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 2px 8px rgba(0,0,0,0.35)'; } }}
+            >
+              <ImageIcon size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          <input
+            ref={avatarFileInput}
+            type="file"
+            accept="image/*"
+            className="studio-profile-upload-input"
+            aria-label="Profile photo"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onAvatarUpload(file);
+              event.target.value = '';
+            }}
+            style={{ display: 'none' }}
+          />
           {/* No presence in the creator-status payload, so the dot stays muted
               rather than claiming a live status the API never sent. */}
           <span

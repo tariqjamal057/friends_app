@@ -661,21 +661,67 @@ export function BroadcastProvider({ children }: { children: ReactNode }) {
     getLiveSocket().emit(paused ? 'rtc:pause' : 'rtc:resume', { roomId });
   }, []);
 
-  // Local device toggles flip the captured track; mediasoup keeps the
-  // producer and simply stops sending frames while a track is disabled.
-  const toggleMic = useCallback(() => {
-    const track = localStreamRef.current?.getAudioTracks()[0];
-    if (!track) return;
-    track.enabled = !track.enabled;
-    setMicEnabled(track.enabled);
-  }, []);
+  // Local device toggles flip the captured track; when turning off we stop the
+  // track entirely so the camera/mic hardware actually stops (the OS indicator
+  // light goes off). When turning back on we re-acquire via getUserMedia and
+  // re-create the producer on the existing send transport.
+  const toggleMic = useCallback(async () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    if (micEnabled) {
+      stream.getAudioTracks().forEach((t) => {
+        t.stop();
+        stream.removeTrack(t);
+      });
+      producerRef.current.forEach((p) => { if (p.kind === 'audio') p.close(); });
+      producerRef.current = producerRef.current.filter((p) => p.kind !== 'audio');
+      setPreviewStream(stream);
+    } else {
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const newAudio = newStream.getAudioTracks()[0];
+        stream.addTrack(newAudio);
+        setPreviewStream(stream);
+        const transport = sendTransportRef.current;
+        if (transport && !transport.closed) {
+          const producer = await transport.produce({ track: newAudio });
+          producerRef.current.push(producer);
+        }
+      } catch {
+        return;
+      }
+    }
+    setMicEnabled(!micEnabled);
+  }, [micEnabled]);
 
-  const toggleCamera = useCallback(() => {
-    const track = localStreamRef.current?.getVideoTracks()[0];
-    if (!track) return;
-    track.enabled = !track.enabled;
-    setCameraEnabled(track.enabled);
-  }, []);
+  const toggleCamera = useCallback(async () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    if (cameraEnabled) {
+      stream.getVideoTracks().forEach((t) => {
+        t.stop();
+        stream.removeTrack(t);
+      });
+      producerRef.current.forEach((p) => { if (p.kind === 'video') p.close(); });
+      producerRef.current = producerRef.current.filter((p) => p.kind !== 'video');
+      setPreviewStream(stream);
+    } else {
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const newVideo = newStream.getVideoTracks()[0];
+        stream.addTrack(newVideo);
+        setPreviewStream(stream);
+        const transport = sendTransportRef.current;
+        if (transport && !transport.closed) {
+          const producer = await transport.produce({ track: newVideo });
+          producerRef.current.push(producer);
+        }
+      } catch {
+        return;
+      }
+    }
+    setCameraEnabled(!cameraEnabled);
+  }, [cameraEnabled]);
 
   // The setup page opened the devices so the creator could see themselves and
   // be told, before going live, whether the browser is blocking anything. Hand

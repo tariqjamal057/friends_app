@@ -14,6 +14,7 @@ import {
 import {
   Avatar,
   Badge,
+  Button,
   Countdown,
   CreatorGoalBar,
   ErrorState,
@@ -24,6 +25,7 @@ import {
   Skeleton,
   Spinner,
   VideoPlayer,
+  VideoSurface,
   useToast,
   type LiveChatIdentity,
   type LiveChatTier,
@@ -170,15 +172,17 @@ export function LiveRoomPage() {
   const goal = goalOverride ?? creatorProfile?.goal ?? null;
 
   useEffect(() => {
-    const check = () => setHasVideo(Boolean(stream?.getVideoTracks().find((t) => t.readyState === 'live')));
+    const check = () =>
+      setHasVideo(
+        Boolean(
+          stream?.getVideoTracks().find((t) => t.readyState === 'live' && !t.muted),
+        ),
+      );
     check();
-    const tracks = stream?.getVideoTracks() ?? [];
-    const cleanups = tracks.map((t) => {
-      t.addEventListener('mute', check);
-      t.addEventListener('unmute', check);
-      return () => { t.removeEventListener('mute', check); t.removeEventListener('unmute', check); };
-    });
-    return () => cleanups.forEach((c) => c());
+    // Poll so creator toggling camera off/on reflects immediately —
+    // producer-side mute changes do not always fire DOM events on the viewer.
+    const id = setInterval(check, 1000);
+    return () => clearInterval(id);
   }, [stream]);
 
   useEffect(() => {
@@ -485,16 +489,17 @@ export function LiveRoomPage() {
           <div className="fl-watch__video">
             {mediaVisible ? (
               <>
-                <VideoPlayer
-                  stream={stream}
-                  streamType="live"
-                  controls="live"
-                  muted={muted}
-                  autoPlay
-                  objectFit="cover"
-                  onMutedChange={setMuted}
-                />
-                {!hasVideo && (
+                {hasVideo ? (
+                  <VideoPlayer
+                    stream={stream}
+                    streamType="live"
+                    controls="live"
+                    muted={muted}
+                    autoPlay
+                    objectFit="cover"
+                    onMutedChange={setMuted}
+                  />
+                ) : (
                   <div
                     className="fl-watch__no-video"
                     style={{
@@ -502,13 +507,10 @@ export function LiveRoomPage() {
                       inset: 0,
                       display: 'grid',
                       placeItems: 'center',
-                      gap: 12,
-                      background: 'rgba(0,0,0,0.35)',
-                      color: '#fff',
+                      background: 'var(--fl-muted-bg, rgba(0,0,0,0.35))',
                     }}
                   >
-                    <Avatar src={creatorAvatar} alt={creatorName} size={84} status="live" />
-                    <span className="fl-watch__no-video-label">Camera off</span>
+                    <Avatar src={creatorAvatar} alt={creatorName} size={140} />
                   </div>
                 )}
               </>

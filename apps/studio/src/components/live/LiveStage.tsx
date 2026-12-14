@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { Eye, Gem, Maximize, Mic, MicOff, Minimize, MonitorCog, Pause, Play, Video, VideoOff } from 'lucide-react';
 import type { ConnectionState } from '@friend-live/contracts';
-import { VideoSurface } from '@friend-live/ui';
+import { Avatar, VideoSurface } from '@friend-live/ui';
 import { StreamConsole } from './StreamConsole';
 
 export interface LiveStageProps {
@@ -22,6 +22,10 @@ export interface LiveStageProps {
   onTogglePause: () => void;
   onToggleFullscreen: () => void;
   onSimulateReconnect: () => void;
+  /** Creator avatar URL shown when the camera is off. */
+  avatarUrl?: string | null;
+  /** Creator display name used for initials fallback. */
+  creatorName?: string;
   /** Teleported overlays the page owns (error banner, session notice). */
   children?: ReactNode;
 }
@@ -58,6 +62,8 @@ export function LiveStage({
   onTogglePause,
   onToggleFullscreen,
   onSimulateReconnect,
+  avatarUrl,
+  creatorName,
   children,
 }: LiveStageProps) {
   const recovering = state === 'reconnecting' || state === 'connecting';
@@ -65,7 +71,22 @@ export function LiveStage({
 
   return (
     <div className="studio-deck__stage" ref={stageRef}>
-      <VideoSurface stream={stream} muted />
+      {cameraEnabled && stream ? (
+        <VideoSurface stream={stream} muted />
+      ) : (
+        <div
+          className="studio-deck__camera-off"
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'grid',
+            placeItems: 'center',
+            background: 'var(--fl-surface, #0b0b0c)',
+          }}
+        >
+          <Avatar src={avatarUrl ?? undefined} alt={creatorName ?? 'Creator'} size={140} />
+        </div>
+      )}
 
       {/* Status chips — the only motion on the page, so the pulse means
           something: green while the stream is healthy, amber while it is

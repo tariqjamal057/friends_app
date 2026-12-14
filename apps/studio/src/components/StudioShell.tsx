@@ -35,18 +35,14 @@ export function StudioShell() {
   const [ending, setEnding] = useState(false);
   const [elapsed, setElapsed] = useState('00:00');
 
-  // On air: the header carries the running clock and the one control that
-  // must never be hunted for. The clock counts the creator's public room, so
-  // it reads as "how long have I been on air" — which stays true even while
-  // they are inside a private group, and keeps counting when the deck is
-  // scrolled out of view.
-  const onAir = state === 'live' || state === 'paused' || state === 'reconnecting';
-  // Use the room's startedAt whenever we have a live room — the socket state
-  // can lag behind (connecting / reconnecting), which would otherwise freeze
-  // the timer at 00:00 until the broadcast context attaches.
-  const startedAt = (liveRoom?.status === 'live' || liveRoom?.status === 'paused')
-    ? liveRoom.startedAt ?? null
-    : null;
+  // On air only when BOTH the socket is live AND the room status confirms it.
+  // After a reload the socket can be mid-connect while the API already knows
+  // the room ended, so we must not show "End stream" or a timer from socket
+  // state alone.
+  const onAir =
+    (state === 'live' || state === 'paused') &&
+    (liveRoom?.status === 'live' || liveRoom?.status === 'paused');
+  const startedAt = onAir ? liveRoom.startedAt ?? null : null;
   useEffect(() => {
     if (!startedAt) {
       setElapsed('00:00');
