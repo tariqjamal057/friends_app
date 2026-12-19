@@ -57,12 +57,14 @@ export function useLiveRoom(roomId: string): LiveRoomState {
   const pendingProducersRef = useRef<string[]>([]);
   // Everything owned by the current connection generation; torn down
   // wholesale on reconnect so consumers/transports never leak.
-  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null }>({
+  const genRef = useRef<{ transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null; consumeChain: Promise<void>; recvTransportPromise: Promise<msTypes.Transport> | null }>({
     transports: [],
     consumers: [],
     stream: null,
     tracks: [],
     recvTransport: null,
+    consumeChain: Promise.resolve(),
+    recvTransportPromise: null,
   });
 
   useEffect(() => {
@@ -326,65 +328,63 @@ async function consumeProducer(
   device: Device,
   roomId: string,
   producerId: string,
-  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null },
+  gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[]; recvTransport: msTypes.Transport | null; consumeChain: Promise<void>; recvTransportPromise: Promise<msTypes.Transport> | null },
   disposedRef: { current: boolean },
   setStream: (stream: MediaStream | null) => void,
 ) {
-  try {
-    // Share a single recv transport across all consumers in this generation.
-    // Creating a new transport per producer causes duplicate a=mid values in
-    // the SDP answer, which Chromium rejects with InvalidAccessError.
-    let transport = gen.recvTransport;
-    if (!transport || transport.closed) {
-      const transportParams = await emitAck<msTypes.TransportOptions>(
-        socket,
-        'rtc:createTransport',
-        { roomId, direction: 'consumer' },
-      );
-      if (disposedRef.current) return;
-      transport = device.createRecvTransport(transportParams);
-      transport.on('connect', ({ dtlsParameters }, cb, errback) => {
-        emitAck(socket, 'rtc:connectTransport', { roomId, transportId: transportParams.id, dtlsParameters })
-          .then(cb)
-          .catch(errback);
+  // Serialize consumes so concurrent producer announcements don't race into
+  // creating multiple recv transports (which yields duplicate SDP mids).
+  gen.consumeChain = gen.consumeChain
+    .then(async () => {
+      if (disposedRef.current || !device.loaded) return;
+      let transport = gen.recvTransport;
+      if (!transport || transport.closed) {
+        if (!gen.recvTransportPromise) {
+          gen.recvTransportPromise = (async () => {
+            const transportParams = await emitAck<msTypes.TransportOptions>(
+              socket,
+              'rtc:createTransport',
+              { roomId, direction: 'consumer' },
+            );
+            if (disposedRef.current) throw new Error('disposed');
+            const t = device.createRecvTransport(transportParams);
+            t.on('connect', ({ dtlsParameters }, cb, errback) => {
+              emitAck(socket, 'rtc:connectTransport', { roomId, transportId: transportParams.id, dtlsParameters })
+                .then(cb)
+                .catch(errback);
+            });
+            gen.transports.push(t);
+            gen.recvTransport = t;
+            return t;
+          })().finally(() => { gen.recvTransportPromise = null; });
+        }
+        transport = await gen.recvTransportPromise;
+      }
+      if (disposedRef.current || !transport || transport.closed) return;
+
+      const consumerParams = await emitAck<msTypes.ConsumerOptions>(socket, 'rtc:consume', {
+        roomId,
+        transportId: transport.id,
+        producerId,
+        rtpCapabilities: device.rtpCapabilities,
       });
-      gen.transports.push(transport);
-      gen.recvTransport = transport;
-    }
+      if (disposedRef.current) return;
+      const consumer = await transport.consume(consumerParams);
+      gen.consumers.push(consumer);
 
-    const consumerParams = await emitAck<msTypes.ConsumerOptions>(socket, 'rtc:consume', {
-      roomId,
-      transportId: transport.id,
-      producerId,
-      rtpCapabilities: device.rtpCapabilities,
+      const track = consumer.track;
+      gen.tracks.push(track);
+      const rerender = () => rebuildDisplayStream(gen, setStream);
+      track.onunmute = rerender;
+      track.onmute = rerender;
+      rerender();
+    })
+    .catch((e) => {
+      if (!disposedRef.current) console.error('consume failed', e);
     });
-    if (disposedRef.current) return;
-    const consumer = await transport.consume(consumerParams);
-    gen.consumers.push(consumer);
-
-    // Track arbitration: rather than piling every consumer track into one
-    // MediaStream (zombie first-track trap — see rebuildDisplayStream), keep
-    // the pool and attach exactly one live track per kind to the element.
-    const track = consumer.track;
-    gen.tracks.push(track);
-    const rerender = () => rebuildDisplayStream(gen, setStream);
-    track.onunmute = rerender;
-    track.onmute = rerender;
-    rerender();
-  } catch (e) {
-    console.error('consume failed', e);
-  }
+  return gen.consumeChain;
 }
 
-/**
- * The media room can hold several producers per kind — a creator reconnecting
- * in dev (React StrictMode double-publish) or after an unfinished previous
- * session leaves zombie producers behind. Chromium only renders the FIRST
- * video track of the MediaStream attached to a <video> element, so if a stale
- * track lands first the frame stays black forever. Consumers collect the
- * whole track pool; the display stream is rebuilt from the live (RTP-flowing)
- * track of each kind whenever tracks transition.
- */
 function rebuildDisplayStream(
   gen: { transports: msTypes.Transport[]; consumers: msTypes.Consumer[]; stream: MediaStream | null; tracks: MediaStreamTrack[] },
   setStream: (stream: MediaStream | null) => void,

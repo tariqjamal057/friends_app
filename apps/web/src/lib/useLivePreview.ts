@@ -18,26 +18,31 @@ export function useLivePreview(roomId: string | null) {
     const socket = getLiveSocket();
     const device = new Device();
     let recvTransport: ReturnType<Device['createRecvTransport']> | null = null;
+    let recvTransportPromise: Promise<ReturnType<Device['createRecvTransport']>> | null = null;
     let consumeChain = Promise.resolve();
 
     const ensureTransport = async () => {
       if (recvTransport) return recvTransport;
-      const transportParams = await emitAck<msTypes.TransportOptions>(socket, 'rtc:createTransport', {
-        roomId,
-        direction: 'consumer',
-      });
-      const transport = device.createRecvTransport(transportParams);
-      transport.on('connect', ({ dtlsParameters }, cb, errback) => {
-        emitAck(socket, 'rtc:connectTransport', {
+      if (recvTransportPromise) return recvTransportPromise;
+      recvTransportPromise = (async () => {
+        const transportParams = await emitAck<msTypes.TransportOptions>(socket, 'rtc:createTransport', {
           roomId,
-          transportId: transportParams.id,
-          dtlsParameters,
-        })
-          .then(cb)
-          .catch(errback);
-      });
-      recvTransport = transport;
-      return transport;
+          direction: 'consumer',
+        });
+        const transport = device.createRecvTransport(transportParams);
+        transport.on('connect', ({ dtlsParameters }, cb, errback) => {
+          emitAck(socket, 'rtc:connectTransport', {
+            roomId,
+            transportId: transportParams.id,
+            dtlsParameters,
+          })
+            .then(cb)
+            .catch(errback);
+        });
+        recvTransport = transport;
+        return transport;
+      })();
+      return recvTransportPromise;
     };
 
     const onConnect = () => {
