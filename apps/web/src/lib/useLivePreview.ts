@@ -18,6 +18,27 @@ export function useLivePreview(roomId: string | null) {
     const socket = getLiveSocket();
     const device = new Device();
     let recvTransport: ReturnType<Device['createRecvTransport']> | null = null;
+    let consumeChain = Promise.resolve();
+
+    const ensureTransport = async () => {
+      if (recvTransport) return recvTransport;
+      const transportParams = await emitAck<msTypes.TransportOptions>(socket, 'rtc:createTransport', {
+        roomId,
+        direction: 'consumer',
+      });
+      const transport = device.createRecvTransport(transportParams);
+      transport.on('connect', ({ dtlsParameters }, cb, errback) => {
+        emitAck(socket, 'rtc:connectTransport', {
+          roomId,
+          transportId: transportParams.id,
+          dtlsParameters,
+        })
+          .then(cb)
+          .catch(errback);
+      });
+      recvTransport = transport;
+      return transport;
+    };
 
     const onConnect = () => {
       void (async () => {
@@ -25,7 +46,7 @@ export function useLivePreview(roomId: string | null) {
           const caps = await emitAck<msTypes.RtpCapabilities>(socket, 'rtc:getRouterRtpCapabilities', {
             roomId,
           });
-          await device.load({ routerRtpCapabilities: caps });
+          if (!device.loaded) await device.load({ routerRtpCapabilities: caps });
           if (cancelled) return;
           await emitAck(socket, 'stream:join', { roomId }).catch(() => undefined);
         } catch (e) {
@@ -35,38 +56,24 @@ export function useLivePreview(roomId: string | null) {
     };
 
     const onNewProducer = ({ producerId, kind }: { producerId: string; kind: string }) => {
-      void (async () => {
-        if (kind !== 'video' || cancelled) return;
-        try {
-          const transportParams = await emitAck<msTypes.TransportOptions>(
-            socket,
-            'rtc:createTransport',
-            { roomId, direction: 'consumer' },
-          );
-          recvTransport = device.createRecvTransport(transportParams);
-          recvTransport.on('connect', ({ dtlsParameters }, cb, errback) => {
-            emitAck(socket, 'rtc:connectTransport', {
-              roomId,
-              transportId: transportParams.id,
-              dtlsParameters,
-            })
-              .then(cb)
-              .catch(errback);
-          });
-
+      if (kind !== 'video' || cancelled) return;
+      consumeChain = consumeChain
+        .then(async () => {
+          if (cancelled || !device.loaded) return;
+          const transport = await ensureTransport();
           const consumerParams = await emitAck<msTypes.ConsumerOptions>(socket, 'rtc:consume', {
             roomId,
-            transportId: transportParams.id,
+            transportId: transport.id,
             producerId,
             rtpCapabilities: device.rtpCapabilities,
           });
-          const consumer = await recvTransport.consume(consumerParams);
-          const stream = new MediaStream([consumer.track]);
-          if (!cancelled) setStream(stream);
-        } catch (e) {
+          const consumer = await transport.consume(consumerParams);
+          const mediaStream = new MediaStream([consumer.track]);
+          if (!cancelled) setStream(mediaStream);
+        })
+        .catch((e) => {
           console.error('preview consume failed', e);
-        }
-      })();
+        });
     };
 
     socket.on('connect', onConnect);
