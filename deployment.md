@@ -171,3 +171,10 @@ To point the API at this DB instead of the internal one, set `DATABASE_URL` in
   `vars.yml` (`email` = Let's Encrypt, `internal` = self-signed).
 - Change domains/email by editing `vars.yml` (`cors_origins`, `caddy_acme_email`)
   and the `Caddyfile.j2` site blocks, then redeploy.
+
+
+
+docker compose -f deploy/docker-compose.prod.yml up -d --build
+docker compose -f deploy/docker-compose.prod.yml exec api npx prisma migrate deploy
+docker compose -f deploy/docker-compose.prod.yml ps
+docker logs -f friend-live-api

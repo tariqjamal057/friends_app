@@ -49,8 +49,7 @@ services:
       --log-file=stdout
       --fingerprint
       --lt-cred-mech
-      --use-auth-secret
-      --static-auth-secret=${TURN_SECRET:-turnsecret}
+      --user=${TURN_USERNAME:-turn}:${TURN_CREDENTIAL:-turnsecret}
       --realm=${TURN_REALM:-friendlive.dev}
       --listening-port=${TURN_PORT:-3478}
       --min-port=${TURN_MIN_PORT:-49160}
